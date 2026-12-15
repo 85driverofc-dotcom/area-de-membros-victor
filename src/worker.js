@@ -54,6 +54,39 @@ return json({ok:true,result})
 }catch(e){console.error('Production webhook failed',e?.name||'Error');return json({error:'Processamento indisponível; tente novamente.'},503)}
 }
 
+
+const liveTestId='e1a00000-0000-4000-8000-000000000003';
+async function liveAsaas(env,path,opts={}){let r=await fetch(PRODUCTION+path,{...opts,headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok){let e=Error('Asaas retornou HTTP '+r.status+'. Consulte a cobrança antes de tentar novamente.');e.safe=true;throw e}return r.json()}
+function validCpf(v){if(!/^\d{11}$/.test(v)||/^(\d)\1{10}$/.test(v))return false;for(let n of [9,10]){let sum=0;for(let i=0;i<n;i++)sum+=Number(v[i])*(n+1-i);if(((sum*10)%11)%10!==Number(v[n]))return false}return true}
+async function testOrder(env){let rows=await serverDb(env,'orders?select=id,provider_id,amount_cents,status,fee_cents,paid_at&id=eq.'+liveTestId+'&limit=1');return rows?.[0]||null}
+function matchesLiveTest(p){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+liveTestId&&p.billingType==='PIX'&&cents(p.value)===200}
+async function bindLiveTest(env,p){if(!matchesLiveTest(p))throw Error('Invalid payment');let rows=await serverDb(env,'orders?id=eq.'+liveTestId+'&provider_id=is.null',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({provider_id:p.id})});if(!rows?.length){let o=await testOrder(env);if(o?.provider_id!==p.id)throw Error('Payment binding conflict')}}
+async function liveTestResult(env,o){
+if(!o)return {exists:false};
+if(!o.provider_id)return {exists:true,id:o.id,amountCents:200,status:'unlinked',warning:'Pedido reservado. Consulte ou recupere a cobrança existente; nenhuma segunda cobrança será criada automaticamente.'};
+let p=await productionPayment(env,o.provider_id);if(!matchesLiveTest(p)||p.id!==o.provider_id)throw Error('Payment mismatch');
+let [events,enroll,outbox]=await Promise.all([serverDb(env,'payment_events?select=verified_status,created_at&order_id=eq.'+o.id+'&order=created_at.desc&limit=10'),serverDb(env,'enrollments?select=id,status&order_id=eq.'+o.id),serverDb(env,'access_email_outbox?select=status&order_id=eq.'+o.id)]);
+let extra={};if(p.status==='PENDING'&&!p.deleted){try{let qr=await liveAsaas(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))extra.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)extra.payload=qr.payload}catch{extra.warning='QR Code indisponível. Confira a cobrança na Asaas.'}}
+return {exists:true,id:o.id,providerId:o.provider_id,amountCents:o.amount_cents,status:o.status,providerStatus:p.status,paidAt:o.paid_at,feeCents:o.fee_cents,webhook:events?.[0]||null,enrollment:enroll?.[0]?.status||null,email:outbox?.[0]?.status||null,...extra}}
+async function productionTest(req,env,url){try{
+let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
+if(!serverKeyHeaders(env)||!env.ASAAS_API_KEY||!env.ASAAS_WEBHOOK_TOKEN||env.ASAAS_WEBHOOK_TOKEN.length<32)return json({error:'Credenciais de produção incompletas.'},503);
+let op=url.pathname.split('/').pop();
+if(op==='production-test-status'&&req.method==='GET')return json(await liveTestResult(env,await testOrder(env)));
+if(op==='production-test-recover'&&req.method==='POST'){let o=await testOrder(env);if(!o)return json({error:'Nenhum pedido reservado.'},404);if(!o.provider_id){let list=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+liveTestId)),rows=list.data||[];if(rows.length!==1||!matchesLiveTest(rows[0]))return json({error:'Nenhuma cobrança única correspondente encontrada. Verifique o painel Asaas; não gere uma segunda cobrança.'},409);await bindLiveTest(env,rows[0])}return json(await liveTestResult(env,await testOrder(env)))}
+if(op==='production-test-create'&&req.method==='POST'){
+let b=await req.json(),name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),cpf=String(b.cpf||'').replace(/\D/g,'');
+if(b.confirm!==true||name.length<2||name.length>180||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!validCpf(cpf))return json({error:'Confira nome, e-mail, CPF válido e autorização do teste real.'},400);
+let existing=await testOrder(env);if(existing)return json(await liveTestResult(env,existing));
+let reserved=await serverDb(env,'rpc/reserve_controlled_pix_test',{method:'POST',body:JSON.stringify({p_name:name,p_email:email})});if(reserved!==liveTestId)return json({error:'Já existe um pedido de homologação. Consulte o resultado.'},409);
+let customer=await liveAsaas(env,'/customers',{method:'POST',body:JSON.stringify({name,cpfCnpj:cpf,email,notificationDisabled:true,externalReference:'victor-test-customer-'+liveTestId})});if(!customerId.test(customer.id||''))throw Error('Invalid customer');
+let dueDate=new Date(Date.now()+86400000).toISOString().slice(0,10);
+let p=await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify({customer:customer.id,billingType:'PIX',value:2,dueDate,description:'Victor Cursos — homologação PIX real',externalReference:productionPrefix+liveTestId})});
+if(!matchesLiveTest(p)||p.customer!==customer.id)throw Error('Unexpected payment');
+await bindLiveTest(env,p);return json(await liveTestResult(env,await testOrder(env)))}
+return json({error:'Operação desconhecida.'},404)
+}catch(e){console.error('Production test failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a homologação. Consulte o pedido existente antes de qualquer nova tentativa.'},502)}}
+
 async function productionStatus(req,env){
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
 try{
@@ -111,7 +144,7 @@ return json(sandboxPublic(rec,p))}
 return json({error:'Operação desconhecida.'},404);
 }catch(e){console.error('Sandbox integration failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a operação Sandbox.'},502)}}
 
-export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
