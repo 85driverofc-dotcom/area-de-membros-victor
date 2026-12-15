@@ -7,7 +7,65 @@ const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{stat
 const cookie=(value,maxAge)=>'victor_media='+value+'; Path=/api/content/file; Max-Age='+maxAge+'; HttpOnly; Secure; SameSite=Strict';
 async function admin(token){if(!token||token.length>8192)return false;let r=await fetch(BASE+'/rest/v1/admin_users?select=user_id&limit=1',{headers:{apikey:KEY,Authorization:'Bearer '+token}});return r.ok&&(await r.json()).length===1}
 async function query(token,path){let r=await fetch(BASE+'/rest/v1/'+path,{headers:{apikey:KEY,Authorization:'Bearer '+token}});if(!r.ok)throw Error('Database unavailable');return r.json()}
-export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+
+const SANDBOX='https://api-sandbox.asaas.com/v3';
+const testPrefix='victor-sandbox-';
+const paymentId=/^pay_[A-Za-z0-9_-]{1,100}$/;
+const customerId=/^cus_[A-Za-z0-9_-]{1,100}$/;
+const sandboxKey=id=>'asaas-sandbox/'+id+'.json';
+function sandboxReady(env){return !!(env.ASAAS_SANDBOX_API_KEY&&env.ASAAS_SANDBOX_WEBHOOK_TOKEN&&env.COURSE_MEDIA)}
+async function asaasSandbox(env,path,opts={}){let r=await fetch(SANDBOX+path,{...opts,headers:{'access_token':env.ASAAS_SANDBOX_API_KEY,'Content-Type':'application/json','Accept':'application/json','User-Agent':'VictorCursos/1.0'}});let b;try{b=await r.json()}catch{b={}}if(!r.ok){let e=Error('Asaas Sandbox respondeu HTTP '+r.status+'. Confira a chave, as permissões ou os dados de teste.');e.safe=true;throw e}return b}
+async function readSandbox(env,id){if(!uuid.test(id)||!env.COURSE_MEDIA)return null;let f=await env.COURSE_MEDIA.get(sandboxKey(id));return f?f.json():null}
+async function writeSandbox(env,id,rec){await env.COURSE_MEDIA.put(sandboxKey(id),JSON.stringify(rec),{httpMetadata:{contentType:'application/json'}})}
+async function tokenMatches(a,b){if(!a||!b||a.length>1024||b.length>1024)return false;let [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));let xa=new Uint8Array(x),ya=new Uint8Array(y),d=0;for(let i=0;i<xa.length;i++)d|=xa[i]^ya[i];return d===0}
+function verifiedSandboxPayment(p,rec){return p&&p.id===rec.providerId&&p.externalReference===testPrefix+rec.id&&p.customer===rec.customer&&p.billingType===rec.method&&Math.round(Number(p.value)*100)===rec.amountCents}
+async function currentSandboxPayment(env,rec){let p=await asaasSandbox(env,'/payments/'+encodeURIComponent(rec.providerId));if(!verifiedSandboxPayment(p,rec)){let e=Error('A cobrança retornada não corresponde ao teste registrado.');e.safe=true;throw e}return p}
+function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.providerId,method:rec.method,amountCents:rec.amountCents,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),webhook:rec.webhook||null,createdAt:rec.createdAt,...extra}}
+async function sandboxApi(req,env,url){let op=url.pathname.slice('/api/asaas/'.length),method=req.method;
+try{
+if(op==='webhook'&&method==='POST'){
+if(!sandboxReady(env))return json({error:'Sandbox indisponível.'},503);
+if(!await tokenMatches(req.headers.get('asaas-access-token'),env.ASAAS_SANDBOX_WEBHOOK_TOKEN))return json({error:'Token inválido.'},401);
+let b=await req.json(),ref=b?.payment?.externalReference;
+if(typeof ref!=='string'||!ref.startsWith(testPrefix))return json({ok:true,ignored:true});
+let id=ref.slice(testPrefix.length);if(!uuid.test(id)||!paymentId.test(b.payment.id||'')||typeof b.id!=='string'||b.id.length>255||typeof b.event!=='string'||b.event.length>120)return json({error:'Evento inválido.'},400);
+let rec=await readSandbox(env,id);if(!rec||!rec.providerId)return json({error:'Cobrança de teste ainda não registrada.'},503);
+if(rec.providerId!==b.payment.id)return json({error:'Identificador divergente.'},400);
+let p=await currentSandboxPayment(env,rec);
+// Store a separate receipt per event: retries overwrite the same object, never create sales or enrollments.
+let digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(b.id)),hash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+let receipt={id:b.id,event:b.event,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),receivedAt:new Date().toISOString()};
+await env.COURSE_MEDIA.put('asaas-sandbox-events/'+id+'/'+hash+'.json',JSON.stringify(receipt));
+return json({ok:true})}
+let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
+if(op==='status'&&method==='GET'){
+let configured={apiKey:!!env.ASAAS_SANDBOX_API_KEY,webhookToken:!!env.ASAAS_SANDBOX_WEBHOOK_TOKEN,storage:!!env.COURSE_MEDIA},connected=false,error='';
+if(configured.apiKey){try{await asaasSandbox(env,'/payments?limit=1');connected=true}catch(e){error=e.safe?e.message:'Não foi possível consultar a Asaas.'}}
+return json({environment:'sandbox',configured,connected,ready:connected&&sandboxReady(env),error})}
+if(!sandboxReady(env))return json({error:'Configure a chave Sandbox, o token de webhook e o armazenamento privado.'},503);
+if(op==='create-test'&&method==='POST'){
+let b=await req.json(),method=b.method;if(!['PIX','CREDIT_CARD'].includes(method))return json({error:'Forma de pagamento inválida.'},400);
+let id=crypto.randomUUID(),doc=String(b.cpf||'').replace(/\D/g,'');if(!/^\d{11}$/.test(doc))return json({error:'Informe um CPF de teste com 11 dígitos.'},400);
+let c=await asaasSandbox(env,'/customers',{method:'POST',body:JSON.stringify({name:'Victor Cursos - homologação',cpfCnpj:doc,notificationDisabled:true,externalReference:testPrefix+id})});
+if(!customerId.test(c.id||''))return json({error:'Cliente de teste inválido.'},502);
+let rec={id,customer:c.id,method,amountCents:200,createdAt:new Date().toISOString(),providerId:null};await writeSandbox(env,id,rec);
+let dueDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+86400000));if(!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))dueDate=new Date(Date.now()+86400000).toISOString().slice(0,10);
+let p=await asaasSandbox(env,'/payments',{method:'POST',body:JSON.stringify({customer:c.id,billingType:method,value:2,dueDate,description:'Homologação Victor Cursos - sem valor real',externalReference:testPrefix+id})});
+if(!paymentId.test(p.id||''))return json({error:'Cobrança de teste inválida.'},502);
+rec.providerId=p.id;await writeSandbox(env,id,rec);
+if(!verifiedSandboxPayment(p,rec))return json({error:'Cobrança criada, mas os dados retornados divergem.'},502);
+let extra={};if(method==='PIX'){try{let qr=await asaasSandbox(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))extra.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)extra.payload=qr.payload}catch(e){extra.warning='Cobrança criada, mas QR Code indisponível. Verifique a chave Pix no Sandbox.'}}else if(typeof p.invoiceUrl==='string'&&p.invoiceUrl.startsWith('https://'))extra.invoiceUrl=p.invoiceUrl;
+return json(sandboxPublic(rec,p,extra))}
+if((op==='test-status'&&method==='GET')||(op==='simulate'&&method==='POST')){
+let id=url.searchParams.get('id')||'',rec=await readSandbox(env,id);if(!rec||!paymentId.test(rec.providerId||''))return json({error:'Teste não encontrado.'},404);
+let p=await currentSandboxPayment(env,rec);
+if(op==='simulate'&&!['CONFIRMED','RECEIVED'].includes(p.status)){if(!['PENDING','OVERDUE'].includes(p.status))return json({error:'Cobrança não está pendente.'},409);await asaasSandbox(env,'/sandbox/payment/'+encodeURIComponent(rec.providerId)+'/confirm',{method:'POST'});p=await currentSandboxPayment(env,rec)}
+let list=await env.COURSE_MEDIA.list({prefix:'asaas-sandbox-events/'+id+'/',limit:100});let receipts=await Promise.all(list.objects.map(async o=>{let f=await env.COURSE_MEDIA.get(o.key);return f?f.json():null}));rec.webhook=receipts.filter(Boolean).sort((a,b)=>String(b.receivedAt).localeCompare(String(a.receivedAt)))[0]||null;
+return json(sandboxPublic(rec,p))}
+return json({error:'Operação desconhecida.'},404);
+}catch(e){console.error('Sandbox integration failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a operação Sandbox.'},502)}}
+
+export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
