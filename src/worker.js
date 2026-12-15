@@ -21,6 +21,18 @@ async function tokenMatches(a,b){if(!a||!b||a.length>1024||b.length>1024)return 
 function verifiedSandboxPayment(p,rec){return p&&p.id===rec.providerId&&p.externalReference===testPrefix+rec.id&&p.customer===rec.customer&&p.billingType===rec.method&&Math.round(Number(p.value)*100)===rec.amountCents}
 async function currentSandboxPayment(env,rec){let p=await asaasSandbox(env,'/payments/'+encodeURIComponent(rec.providerId));if(!verifiedSandboxPayment(p,rec)){let e=Error('A cobrança retornada não corresponde ao teste registrado.');e.safe=true;throw e}return p}
 function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.providerId,method:rec.method,amountCents:rec.amountCents,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),webhook:rec.webhook||null,createdAt:rec.createdAt,...extra}}
+async function productionStatus(req,env){
+let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
+try{
+if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
+let configured=!!env.ASAAS_API_KEY;
+if(!configured)return json({environment:'production',configured:false,connected:false});
+if(env.ASAAS_API_KEY.startsWith('$aact_hmlg_'))return json({environment:'production',configured:true,connected:false,error:'A chave informada pertence ao Sandbox.'});
+let r=await fetch('https://api.asaas.com/v3/payments?limit=1',{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});
+if(r.body)await r.body.cancel();
+return json({environment:'production',configured:true,connected:r.ok,...(!r.ok?{error:'Asaas retornou HTTP '+r.status+'. Verifique a chave e as permissões.'}:{})});
+}catch{return json({error:'Não foi possível consultar a conexão de produção.'},502)}
+}
 async function sandboxApi(req,env,url){let op=url.pathname.slice('/api/asaas/'.length),method=req.method;
 try{
 if(op==='webhook'&&method==='POST'){
@@ -65,7 +77,7 @@ return json(sandboxPublic(rec,p))}
 return json({error:'Operação desconhecida.'},404);
 }catch(e){console.error('Sandbox integration failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a operação Sandbox.'},502)}}
 
-export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
