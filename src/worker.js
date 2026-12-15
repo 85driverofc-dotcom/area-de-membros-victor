@@ -161,7 +161,37 @@ return json({error:'Operação desconhecida.'},404);
 
 
 const STUDENT_URL='https://area-de-membros-victor.85driverofc.workers.dev/aluno/';
-function accessMailEnabled(env){return String(env.ACCESS_EMAIL_ENABLED||'').toLowerCase()==='true'}
+
+const emailSender='Victor do Tráfego <acesso@victordotrafego.com.br>';
+function accessMailEnabled(env){return String(env.ACCESS_EMAIL_ENABLED||'').toLowerCase()!=='false'&&typeof env.RESEND_API_KEY==='string'&&/^re_[A-Za-z0-9_-]+$/.test(env.RESEND_API_KEY.trim())&&!!env.COURSE_MEDIA}
+function emailLinkError(code){let e=Error('Email request failed');e.code=code;return e}
+function escapeEmail(s){return s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function accessEmailHtml(url){return '<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f0f2f5;font-family:Arial,sans-serif;color:#172033"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f0f2f5;padding:30px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;background:#fff;border-radius:16px"><tr><td style="padding:32px"><div style="font-size:18px;font-weight:800;color:#172033">VICTOR<span style="color:#4b8b25">.</span> DO TRÁFEGO</div><div style="height:1px;background:#e5e7eb;margin:22px 0"></div><h1 style="font-size:27px;line-height:1.2;margin:0 0 18px">Seu acesso foi liberado!</h1><p style="font-size:16px;line-height:1.6">Parabéns pela sua compra! Agora você já pode começar seus estudos.</p><p style="font-size:16px;line-height:1.6">Clique abaixo para definir sua senha e entrar na área do aluno.</p><a href="'+escapeEmail(url)+'" style="display:block;margin:24px 0;background:#a9ef72;color:#14220e;text-decoration:none;text-align:center;padding:16px;border-radius:8px;font-size:15px;font-weight:bold">ACESSAR MEU CURSO</a><p style="font-size:16px;line-height:1.6">Nos vemos nas aulas!<br><strong>Victor do Tráfego</strong></p><div style="height:1px;background:#e5e7eb;margin:24px 0 16px"></div><p style="color:#626d7c;font-size:12px;line-height:1.6">Este link é individual e temporário. Não o compartilhe. Se você não reconhece esta compra, ignore esta mensagem.</p></td></tr></table></td></tr></table></body></html>'}
+const accessPayloadKey=id=>'access-email-private/'+id+'.bin';
+async function accessPayloadCrypto(env,job){let material=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('victor-access-email-v1:'+env.RESEND_API_KEY.trim()+':'+job.id));return crypto.subtle.importKey('raw',material,'AES-GCM',false,['encrypt','decrypt'])}
+async function emailPayload(env,job){
+let key=await accessPayloadCrypto(env,job),path=accessPayloadKey(job.id),saved=await env.COURSE_MEDIA.get(path);
+if(saved){try{let data=new Uint8Array(await saved.arrayBuffer());if(data.length<29||data.length>100000)throw Error();let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},key,data.slice(12));let p=JSON.parse(new TextDecoder().decode(plain));if(p.to?.length!==1||p.to[0]!==job.email||p.from!==emailSender)throw Error();return p}catch{throw emailLinkError('cached_payload_unavailable')}}
+let type=job.existing?'recovery':'invite';
+let res=await fetch(BASE+'/auth/v1/admin/generate_link?redirect_to='+encodeURIComponent(STUDENT_URL),{method:'POST',headers:serverKeyHeaders(env),body:JSON.stringify({type,email:job.email,redirect_to:STUDENT_URL})});
+if(!res.ok){if(res.body)await res.body.cancel();throw emailLinkError('auth_http_'+res.status)}
+let data=await res.json(),properties=data.properties||data,action;
+try{action=new URL(properties.action_link)}catch{throw emailLinkError('missing_activation_link')}
+if(action.origin!==BASE||action.pathname!=='/auth/v1/verify')throw emailLinkError('invalid_activation_link');
+let token=properties.hashed_token||action.searchParams.get('token'),verifiedType=properties.verification_type||action.searchParams.get('type')||type;
+if(typeof token!=='string'||token.length<20||token.length>512||!['invite','recovery'].includes(verifiedType))throw emailLinkError('invalid_activation_token');
+let activation=STUDENT_URL+'#token_hash='+encodeURIComponent(token)+'&type='+encodeURIComponent(verifiedType);
+let payload={from:emailSender,to:[job.email],subject:'Seu acesso ao curso está disponível!',html:accessEmailHtml(activation),text:'Seu acesso foi liberado! Defina sua senha e entre na área do aluno: '+activation+'\n\nVictor do Tráfego. Este link é individual e temporário.'};
+let iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(payload)))),bytes=new Uint8Array(iv.length+encrypted.length);bytes.set(iv);bytes.set(encrypted,iv.length);
+await env.COURSE_MEDIA.put(path,bytes,{httpMetadata:{contentType:'application/octet-stream'}});
+return payload;
+}
+async function deliverAccessEmail(env,job){
+let payload=await emailPayload(env,job);
+let response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY.trim(),'Content-Type':'application/json','Idempotency-Key':'victor-access-'+job.id},body:JSON.stringify(payload)});
+let status=response.status,ok=response.ok;if(response.body)await response.body.cancel();if(!ok)throw emailLinkError('resend_http_'+status);
+}
+
 async function finishAccessMail(env,job,ok,error){
 let status=ok?'sent':job.attempts>=5?'failed':'pending';
 return serverDb(env,'access_email_outbox?id=eq.'+job.id+'&status=eq.pending&lease_token=eq.'+job.token,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status,sent_at:ok?new Date().toISOString():null,lease_token:null,lease_until:ok||status==='failed'?null:new Date(Date.now()+Math.min(60,5*2**(job.attempts-1))*60000).toISOString(),last_error:ok?null:error})});
@@ -172,15 +202,10 @@ let processed=0;
 for(let i=0;i<limit;i++){
 let job=await serverDb(env,'rpc/claim_access_email',{method:'POST',body:JSON.stringify({p_order:orderId})});if(!job)break;
 if(!uuid.test(job.id)||!uuid.test(job.token)||typeof job.email!=='string'||job.email.length>254){throw Error('Invalid email job')}
-let code='auth_error',ok=false;
-try{
-let headers=job.existing?{'Content-Type':'application/json',apikey:KEY}:serverKeyHeaders(env);
-let action=job.existing?'recover':'invite';
-let response=await fetch(BASE+'/auth/v1/'+action+'?redirect_to='+encodeURIComponent(STUDENT_URL),{method:'POST',headers,body:JSON.stringify({email:job.email})});
-ok=response.ok;code='auth_http_'+response.status;if(response.body)await response.body.cancel();
-}catch{code='auth_network_error'}
-await finishAccessMail(env,job,ok,code);
-if(ok)processed++;
+let code='email_network_error',ok=false;
+try{await deliverAccessEmail(env,job);ok=true}catch(e){code=typeof e?.code==='string'?e.code:'email_network_error'}
+let completed=await finishAccessMail(env,job,ok,code);
+if(ok){processed++;if(Array.isArray(completed)&&completed.length)try{await env.COURSE_MEDIA.delete(accessPayloadKey(job.id))}catch{}}
 if(orderId)break;
 }
 return {enabled:true,processed};
