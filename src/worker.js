@@ -20,14 +20,14 @@ async function writeSandbox(env,id,rec){await env.COURSE_MEDIA.put(sandboxKey(id
 async function tokenMatches(a,b){if(!a||!b||a.length>1024||b.length>1024)return false;let [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));let xa=new Uint8Array(x),ya=new Uint8Array(y),d=0;for(let i=0;i<xa.length;i++)d|=xa[i]^ya[i];return d===0}
 function verifiedSandboxPayment(p,rec){return p&&p.id===rec.providerId&&p.externalReference===testPrefix+rec.id&&p.customer===rec.customer&&p.billingType===rec.method&&Math.round(Number(p.value)*100)===rec.amountCents}
 async function currentSandboxPayment(env,rec){let p=await asaasSandbox(env,'/payments/'+encodeURIComponent(rec.providerId));if(!verifiedSandboxPayment(p,rec)){let e=Error('A cobrança retornada não corresponde ao teste registrado.');e.safe=true;throw e}return p}
-function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.providerId,method:rec.method,amountCents:rec.amountCents,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),webhook:rec.webhook||null,createdAt:rec.createdAt,...extra}}
+function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.providerId,method:rec.method,amountCents:rec.amountCents,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),webhook:rec.webhook||null,createdAt:rec.createdAt,...(rec.method==='CREDIT_CARD'&&cardInvoice(p,true)?{invoiceUrl:cardInvoice(p,true)}:{}),...extra}}
 
 const PRODUCTION='https://api.asaas.com/v3', productionPrefix='victor-order-';
 function serverKeyHeaders(env){let k=String(env.SUPABASE_SERVER_KEY||'').trim();if(!k)return null;let headers={'Content-Type':'application/json','Accept':'application/json','User-Agent':'VictorCursosBackend/1.0'};if(/^sb_secret_[A-Za-z0-9_-]+$/.test(k))return {...headers,apikey:k};if(/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k))return {...headers,apikey:k,Authorization:'Bearer '+k};return null}
 async function serverDb(env,path,opts={}){let headers=serverKeyHeaders(env);if(!headers)throw Error('Server key missing');let r=await fetch(BASE+'/rest/v1/'+path,{...opts,headers:{...headers,...opts.headers}});if(!r.ok){let e=Error('Database request failed');e.httpStatus=r.status;throw e}let t=await r.text();return t?JSON.parse(t):null}
 async function productionPayment(env,id){let r=await fetch(PRODUCTION+'/payments/'+encodeURIComponent(id),{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok)throw Error('Asaas payment query failed');return r.json()}
 function cents(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))?Math.round(v*100):null}
-const productionEvents=new Set(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_REFUNDED']);
+const productionEvents=new Set(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_REFUNDED','PAYMENT_CHARGEBACK_REQUESTED','PAYMENT_CHARGEBACK_DISPUTE']);
 async function productionWebhook(req,env,ctx){
 try{
 if(!env.ASAAS_WEBHOOK_TOKEN||env.ASAAS_WEBHOOK_TOKEN.length<32||!env.ASAAS_API_KEY)return json({error:'Webhook não configurado.'},503);
@@ -45,7 +45,7 @@ if(!o||!o.checkout_id||!o.provider_id)return json({error:'Pedido ainda não vinc
 if(o.provider_id!==providerId)return json({error:'Pedido divergente.'},409);
 let p=await productionPayment(env,providerId),amount=cents(p.value),expectedMethod=o.payment_method==='pix'?'PIX':o.payment_method==='card'?'CREDIT_CARD':null;
 if(p.id!==providerId||p.externalReference!==ref||amount!==o.amount_cents||!expectedMethod||p.billingType!==expectedMethod)return json({error:'Dados da cobrança divergentes.'},409);
-let status=p.status==='REFUNDED'?'refunded':(p.status==='RECEIVED'||p.status==='CONFIRMED'&&expectedMethod==='CREDIT_CARD')?'paid':null;
+let status=verifiedCheckoutStatus(p);
 if(!status)return json({ok:true,waiting:true});
 let fee=status==='paid'?amount-cents(p.netValue):o.fee_cents;
 if(status==='paid'&&(cents(p.netValue)===null||!Number.isInteger(fee)||fee<0||fee>amount))return json({error:'Taxa da cobrança ainda indisponível.'},503);
@@ -57,7 +57,7 @@ return json({ok:true,result})
 
 
 const liveTestId='e1a00000-0000-4000-8000-000000000003';
-async function liveAsaas(env,path,opts={}){let r=await fetch(PRODUCTION+path,{...opts,headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok){let detail='';try{let b=await r.json();detail=(Array.isArray(b.errors)?b.errors:[]).slice(0,3).map(x=>String(x.description||x.code||'').replace(/(?:\$aact_|sb_secret_|sb_publishable_)[^\s,;]+/gi,'[oculto]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[e-mail oculto]').replace(/\b\d[\d.\-/ ]{8,}\d\b/g,'[número oculto]').slice(0,350)).filter(Boolean).join(' | ')}catch{}let e=Error('Asaas HTTP '+r.status+' — '+(opts.method||'GET')+' '+(path.startsWith('/customers')?'/customers':'/payments')+(detail?': '+detail:'. Consulte os Logs de Requisições na Asaas.'));e.safe=true;throw e}return r.json()}
+async function liveAsaas(env,path,opts={}){let r=await fetch(PRODUCTION+path,{...opts,headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok){let detail='';try{let b=await r.json();detail=(Array.isArray(b.errors)?b.errors:[]).slice(0,3).map(x=>String(x.description||x.code||'').replace(/(?:\$aact_|sb_secret_|sb_publishable_)[^\s,;]+/gi,'[oculto]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[e-mail oculto]').replace(/\b\d[\d.\-/ ]{8,}\d\b/g,'[número oculto]').slice(0,350)).filter(Boolean).join(' | ')}catch{}let e=Error('Asaas HTTP '+r.status+' — '+(opts.method||'GET')+' '+(path.startsWith('/customers')?'/customers':'/payments')+(detail?': '+detail:'. Consulte os Logs de Requisições na Asaas.'));e.safe=true;e.httpStatus=r.status;throw e}return r.json()}
 function validCpf(v){if(!/^\d{11}$/.test(v)||/^(\d)\1{10}$/.test(v))return false;for(let n of [9,10]){let sum=0;for(let i=0;i<n;i++)sum+=Number(v[i])*(n+1-i);if(((sum*10)%11)%10!==Number(v[n]))return false}return true}
 async function testOrder(env){let rows=await serverDb(env,'orders?select=id,provider_id,amount_cents,status,fee_cents,paid_at,test_create_attempted_at&id=eq.'+liveTestId+'&limit=1');return rows?.[0]||null}
 function matchesLiveTest(p,amount=1000){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+liveTestId&&p.billingType==='PIX'&&cents(p.value)===amount}
@@ -142,13 +142,13 @@ let b=await req.json(),method=b.method;if(!['PIX','CREDIT_CARD'].includes(method
 let id=crypto.randomUUID(),doc=String(b.cpf||'').replace(/\D/g,'');if(!/^\d{11}$/.test(doc))return json({error:'Informe um CPF de teste com 11 dígitos.'},400);
 let c=await asaasSandbox(env,'/customers',{method:'POST',body:JSON.stringify({name:'Victor Cursos - homologação',cpfCnpj:doc,notificationDisabled:true,externalReference:testPrefix+id})});
 if(!customerId.test(c.id||''))return json({error:'Cliente de teste inválido.'},502);
-let rec={id,customer:c.id,method,amountCents:200,createdAt:new Date().toISOString(),providerId:null};await writeSandbox(env,id,rec);
+let rec={id,customer:c.id,method,amountCents:method==='CREDIT_CARD'?1000:200,createdAt:new Date().toISOString(),providerId:null};await writeSandbox(env,id,rec);
 let dueDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+86400000));if(!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))dueDate=new Date(Date.now()+86400000).toISOString().slice(0,10);
-let p=await asaasSandbox(env,'/payments',{method:'POST',body:JSON.stringify({customer:c.id,billingType:method,value:2,dueDate,description:'Homologação Victor Cursos - sem valor real',externalReference:testPrefix+id})});
+let p=await asaasSandbox(env,'/payments',{method:'POST',body:JSON.stringify({customer:c.id,billingType:method,value:rec.amountCents/100,dueDate,description:'Homologação Victor Cursos - sem valor real',externalReference:testPrefix+id})});
 if(!paymentId.test(p.id||''))return json({error:'Cobrança de teste inválida.'},502);
 rec.providerId=p.id;await writeSandbox(env,id,rec);
 if(!verifiedSandboxPayment(p,rec))return json({error:'Cobrança criada, mas os dados retornados divergem.'},502);
-let extra={};if(method==='PIX'){try{let qr=await asaasSandbox(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))extra.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)extra.payload=qr.payload}catch(e){extra.warning='Cobrança criada, mas QR Code indisponível. Verifique a chave Pix no Sandbox.'}}else if(typeof p.invoiceUrl==='string'&&p.invoiceUrl.startsWith('https://'))extra.invoiceUrl=p.invoiceUrl;
+let extra={};if(method==='PIX'){try{let qr=await asaasSandbox(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))extra.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)extra.payload=qr.payload}catch(e){extra.warning='Cobrança criada, mas QR Code indisponível. Verifique a chave Pix no Sandbox.'}}else {let link=cardInvoice(p,true);if(link)extra.invoiceUrl=link;else extra.warning='Endereço de pagamento Sandbox indisponível.'}
 return json(sandboxPublic(rec,p,extra))}
 if((op==='test-status'&&method==='GET')||(op==='simulate'&&method==='POST')){
 let id=url.searchParams.get('id')||'',rec=await readSandbox(env,id);if(!rec||!paymentId.test(rec.providerId||''))return json({error:'Teste não encontrado.'},404);
@@ -241,7 +241,83 @@ return json({error:'Operação desconhecida.'},404)
 }catch(e){console.error('Student API failed',e?.name||'Error');return json({error:'Não foi possível consultar seu acesso. Tente novamente.'},503)}
 }
 
-export default {async scheduled(event,env,ctx){ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+
+const checkoutSlug=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const checkoutSecret=/^[a-f0-9]{64}$/;
+const checkoutOrderFields='id,provider_id,amount_cents,fee_cents,payment_method,checkout_id,status,paid_at,checkout_started_at';
+const publicCheckoutEnabled=env=>String(env.CHECKOUT_PUBLIC_ENABLED||'').toLowerCase()==='true'&&!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32&&!!serverKeyHeaders(env)&&accessMailEnabled(env);
+function previewCookie(token){return 'victor_checkout_preview='+token+'; Path=/api/checkout/config; Max-Age=600; HttpOnly; Secure; SameSite=Strict'}
+async function sha256hex(s){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('')}
+function cardInvoice(p,sandbox=false){try{let u=new URL(p.invoiceUrl),valid=sandbox?['sandbox.asaas.com','www.sandbox.asaas.com']:['asaas.com','www.asaas.com'];if(u.protocol==='https:'&&valid.includes(u.hostname)&&u.pathname.startsWith('/i/')&&!u.username&&!u.password)return u.href}catch{}return null}
+async function getCheckoutConfig(env,slug,preview){
+let c=(await serverDb(env,'checkouts?select=id,product_id,offer_id,name,slug,headline,subtitle,accent,allow_pix,allow_card,status,banner_data,portrait_data,producer_name,producer_caption,benefits,support_email,support_whatsapp,show_cover,show_guarantee,show_access,show_security&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!c||c.product_id==='e1a00000-0000-4000-8000-000000000001'||(!preview&&c.status!=='ready'))return null;
+let p=(await serverDb(env,'products?select=id,name,description,price_cents,cover_data,guarantee_days,access_days,active&id=eq.'+c.product_id+'&limit=1'))?.[0];if(!p||(!preview&&!p.active))return null;
+let price=p.price_cents,offer=null;if(c.offer_id){offer=(await serverDb(env,'product_offers?select=id,name,price_cents,active&id=eq.'+c.offer_id+'&product_id=eq.'+p.id+'&limit=1'))?.[0];if(!offer||(!preview&&!offer.active))return null;price=offer.price_cents}
+return {name:c.name,slug:c.slug,headline:c.headline,subtitle:c.subtitle,accent:c.accent,allowPix:c.allow_pix,allowCard:c.allow_card,banner:c.banner_data,portrait:c.portrait_data,producer:c.producer_name,producerCaption:c.producer_caption,benefits:c.benefits,supportEmail:c.support_email,supportWhatsapp:c.support_whatsapp,showCover:c.show_cover,showGuarantee:c.show_guarantee,showAccess:c.show_access,showSecurity:c.show_security,product:p.name,description:p.description,cover:p.cover_data,guaranteeDays:p.guarantee_days,accessDays:p.access_days,amountCents:price,offerName:offer?.name||null,preview,enabled:!preview&&publicCheckoutEnabled(env)};
+}
+async function findCheckoutOrder(env,id,secret){let hash=await sha256hex(secret);return (await serverDb(env,'orders?select='+checkoutOrderFields+'&id=eq.'+id+'&checkout_token_hash=eq.'+hash+'&limit=1'))?.[0]||null}
+function matchesCheckoutPayment(p,o){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+o.id&&p.billingType===(o.payment_method==='pix'?'PIX':'CREDIT_CARD')&&cents(p.value)===o.amount_cents&&(!o.provider_id||o.provider_id===p.id)}
+async function bindCheckoutPayment(env,o,p){if(!matchesCheckoutPayment(p,o))throw Error('Checkout payment mismatch');let rows=await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({provider_id:p.id})});if(!rows?.length){let row=(await serverDb(env,'orders?select=provider_id&id=eq.'+o.id+'&limit=1'))?.[0];if(row?.provider_id!==p.id)throw Error('Checkout bind mismatch')}o.provider_id=p.id}
+async function lookupUnboundCheckout(env,o){if(o.provider_id)return productionPayment(env,o.provider_id);let b=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+o.id));if(!Array.isArray(b.data)||b.hasMore||b.data.length>1)throw Error('Ambiguous checkout');if(b.data.length===1){await bindCheckoutPayment(env,o,b.data[0]);return b.data[0]}return null}
+function verifiedCheckoutStatus(p){if(p.status==='REFUNDED')return 'refunded';if(['CHARGEBACK_REQUESTED','CHARGEBACK_DISPUTE'].includes(p.status))return 'chargeback';if(p.status==='RECEIVED'||p.status==='CONFIRMED'&&p.billingType==='CREDIT_CARD')return 'paid';return null}
+async function checkoutResult(env,o,p,withDetails,ctx){
+if(!p)return {id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method,warning:o.status==='pending'?'Pedido reservado. Aguarde a confirmação da criação; não gere outra cobrança.':null};
+if(!matchesCheckoutPayment(p,o))throw Error('Checkout payment mismatch');
+let target=verifiedCheckoutStatus(p);if(target&&o.status!==target&&!['refunded','chargeback'].includes(o.status)){let fee=target==='paid'?o.amount_cents-cents(p.netValue):o.fee_cents;if(target!=='paid'||cents(p.netValue)!==null&&Number.isInteger(fee)&&fee>=0&&fee<=o.amount_cents){
+await serverDb(env,'rpc/apply_verified_payment',{method:'POST',body:JSON.stringify({p_event:'checkout-poll-'+p.id+'-'+target,p_order:o.id,p_provider_id:p.id,p_amount_cents:o.amount_cents,p_status:target,p_fee_cents:fee,p_paid_at:o.paid_at||new Date().toISOString()})});
+let actual=(await serverDb(env,'orders?select=status&id=eq.'+o.id+'&limit=1'))?.[0];if(actual)o.status=actual.status;if(o.status==='paid'&&ctx&&accessMailEnabled(env))ctx.waitUntil(processAccessEmails(env,o.id,1).catch(()=>{}));
+}}
+let result={id:o.id,status:o.status,method:o.payment_method,amountCents:o.amount_cents,providerStatus:p.status};
+if(o.status==='pending'&&withDetails&&!p.deleted){
+if(o.payment_method==='card'){let link=cardInvoice(p);if(link)result.invoiceUrl=link;else result.warning='A página segura de cartão ainda não está disponível.'}
+else if(['PENDING','OVERDUE'].includes(p.status)){try{let qr=await liveAsaas(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))result.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)result.payload=qr.payload}catch{result.warning='QR Code temporariamente indisponível. Consulte o pedido.'}}
+}
+if(p.deleted||p.status==='OVERDUE')result.warning='Cobrança vencida ou indisponível. Consulte o suporte antes de criar outro pedido.';
+return result
+}
+async function checkoutApi(req,env,url,ctx){
+let op=url.pathname.split('/').pop();
+try{
+if(op==='preview'&&req.method==='POST'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);let slug=url.searchParams.get('slug')||'';if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);return json({url:'/checkout/'+slug+'?preview=1'},200,{'Set-Cookie':previewCookie(token)})}
+if(op==='config'&&req.method==='GET'){let slug=url.searchParams.get('slug')||'',preview=url.searchParams.get('preview')==='1';if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);
+if(preview){let token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1];if(!await admin(token))return json({error:'Abra a prévia pelo painel administrativo.'},401)}else if(!publicCheckoutEnabled(env))return json({error:'Este checkout ainda não está publicado.'},404);
+let c=await getCheckoutConfig(env,slug,preview);return c?json(c):json({error:'Checkout indisponível.'},404)}
+if(!['order','status'].includes(op)||req.method!=='POST')return json({error:'Operação desconhecida.'},404);
+if(req.headers.get('Origin')!==url.origin)return json({error:'Origem inválida.'},403);
+let raw=await req.text();if(raw.length>12000)return json({error:'Pedido inválido.'},413);let b;try{b=JSON.parse(raw)}catch{return json({error:'Pedido inválido.'},400)}
+if(!uuid.test(b?.id||'')||!checkoutSecret.test(b?.secret||''))return json({error:'Pedido inválido.'},400);
+if(op==='order'&&!publicCheckoutEnabled(env))return json({error:'Vendas públicas ainda não habilitadas.'},503);
+let o=await findCheckoutOrder(env,b.id,b.secret);
+if(op==='status'){
+ if(!o)return json({error:'Pedido não encontrado.'},404);
+ if(['refunded','chargeback','failed'].includes(o.status))return json({id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method});
+ if(o.status==='paid')return json({id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method});
+ let p=o.provider_id?await productionPayment(env,o.provider_id):await lookupUnboundCheckout(env,o);
+ return json(await checkoutResult(env,o,p,b.details===true,ctx));
+}
+if(!publicCheckoutEnabled(env))return json({error:'Vendas públicas ainda não habilitadas.'},503);
+if(o){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
+let slug=String(b.slug||''),method=b.method,name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),cpf=String(b.cpf||'').replace(/\D/g,''),phone=String(b.phone||'').replace(/\D/g,'');
+if(b.confirm!==true||slug.length>100||!checkoutSlug.test(slug)||!['pix','card'].includes(method)||name.length<2||name.length>180||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!validCpf(cpf)||!/^\d{10,15}$/.test(phone)||!Number.isSafeInteger(b.amountCents))return json({error:'Confira seus dados e confirme o valor da compra.'},400);
+if((phone.length===12||phone.length===13)&&phone.startsWith('55'))phone=phone.slice(2);
+let ipHash=await sha256hex(env.SUPABASE_SERVER_KEY+'|checkout|'+(req.headers.get('CF-Connecting-IP')||'unknown')),secretHash=await sha256hex(b.secret);
+let reserved=await serverDb(env,'rpc/reserve_commercial_checkout',{method:'POST',body:JSON.stringify({p_order:b.id,p_secret_hash:secretHash,p_ip_hash:ipHash,p_slug:slug,p_method:method,p_name:name,p_email:email,p_phone:phone,p_expected:b.amountCents})});
+if(reserved?.error){let errors={price_changed:'O preço mudou. Atualize a página antes de continuar.',pending_order:'Já há um pedido aberto para este e-mail. Consulte o pedido anterior ou aguarde antes de tentar novamente.',rate_limit:'Muitas tentativas. Aguarde alguns minutos.',unavailable:'Checkout indisponível.',conflict:'Pedido divergente.',invalid:'Dados inválidos.'};return json({error:errors[reserved.error]||'Não foi possível reservar o pedido.'},reserved.error==='rate_limit'?429:409)}
+o=await findCheckoutOrder(env,b.id,b.secret);if(!o||reserved?.id!==b.id)throw Error('Order reservation unavailable');
+if(!reserved.claimed){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
+let ref='victor-customer-'+o.id;
+try{
+let customer=await liveAsaas(env,'/customers',{method:'POST',body:JSON.stringify({name,email,cpfCnpj:cpf,mobilePhone:phone,notificationDisabled:true,externalReference:ref})});
+if(!customerId.test(customer?.id||''))throw Error('Invalid customer');
+let dueDate=new Date(Date.now()+86400000).toISOString().slice(0,10),description=String(reserved.product_name||'Victor Cursos').slice(0,180);
+let p=await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify({customer:customer.id,billingType:method==='pix'?'PIX':'CREDIT_CARD',value:o.amount_cents/100,dueDate,description,externalReference:productionPrefix+o.id})});
+if(p.customer!==customer.id||!matchesCheckoutPayment(p,o))throw Error('Unexpected checkout payment');
+await bindCheckoutPayment(env,o,p);return json(await checkoutResult(env,o,p,true,ctx));
+}catch(e){if([400,422].includes(e.httpStatus)){await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&status=eq.pending',{method:'PATCH',body:JSON.stringify({status:'failed'})});return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amount_cents,warning:'A operadora recusou os dados do pedido. Confira seus dados antes de tentar novamente.'})}throw e}
+}catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
+}
+
+export default {async scheduled(event,env,ctx){ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if(/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path)&&path.length<=112){let target=new URL('/checkout/',url);return env.ASSETS.fetch(new Request(target,req))}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
