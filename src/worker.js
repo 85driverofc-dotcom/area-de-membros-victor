@@ -69,10 +69,62 @@ let p=await productionPayment(env,o.provider_id);if(!matchesLiveTest(p,o.amount_
 let [events,enroll,outbox]=await Promise.all([serverDb(env,'payment_events?select=verified_status,created_at&order_id=eq.'+o.id+'&order=created_at.desc&limit=10'),serverDb(env,'enrollments?select=id,status&order_id=eq.'+o.id),serverDb(env,'access_email_outbox?select=status&order_id=eq.'+o.id)]);
 let extra={};if(p.status==='PENDING'&&!p.deleted){try{let qr=await liveAsaas(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))extra.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)extra.payload=qr.payload}catch{extra.warning='QR Code indisponível. Confira a cobrança na Asaas.'}}
 return {exists:true,id:o.id,providerId:o.provider_id,amountCents:o.amount_cents,status:o.status,providerStatus:p.status,paidAt:o.paid_at,feeCents:o.fee_cents,webhook:events?.[0]||null,enrollment:enroll?.[0]?.status||null,email:outbox?.[0]?.status||null,...extra}}
+const cardTestId='e1a00000-0000-4000-8000-000000000013';
+const cardTestProduct='e1a00000-0000-4000-8000-000000000011';
+const cardTestCheckout='e1a00000-0000-4000-8000-000000000012';
+async function controlledCardOrder(env){
+  let rows=await serverDb(env,'orders?select=id,provider_id,amount_cents,status,fee_cents,paid_at,test_create_attempted_at,student_id,product_id,checkout_id,payment_method&id=eq.'+cardTestId+'&limit=1');
+  let o=rows?.[0];
+  if(!o||o.amount_cents!==1000||o.product_id!==cardTestProduct||o.checkout_id!==cardTestCheckout||o.payment_method!=='card')throw Error('Invalid controlled card order');
+  return o;
+}
+function matchesControlledCard(p,o){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+cardTestId&&p.billingType==='CREDIT_CARD'&&cents(p.value)===1000&&(!o.provider_id||o.provider_id===p.id)}
+async function bindControlledCard(env,o,p){
+  if(!matchesControlledCard(p,o))throw Error('Card payment mismatch');
+  let rows=await serverDb(env,'orders?id=eq.'+cardTestId+'&provider_id=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({provider_id:p.id})});
+  if(!rows?.length&& (await controlledCardOrder(env)).provider_id!==p.id)throw Error('Card payment binding conflict');
+}
+async function controlledCardResult(env,o){
+  if(!o.provider_id)return {status:'unlinked',amountCents:1000,attempted:!!o.test_create_attempted_at};
+  let p=await productionPayment(env,o.provider_id);
+  if(!matchesControlledCard(p,o))throw Error('Card payment mismatch');
+  let [events,enroll,outbox]=await Promise.all([serverDb(env,'payment_events?select=verified_status,created_at&order_id=eq.'+o.id+'&order=created_at.desc&limit=10'),serverDb(env,'enrollments?select=id,status&order_id=eq.'+o.id),serverDb(env,'access_email_outbox?select=status&order_id=eq.'+o.id)]);
+  return {status:o.status,providerId:o.provider_id,amountCents:1000,providerStatus:p.status,feeCents:o.fee_cents,paidAt:o.paid_at,webhook:events?.[0]||null,enrollment:enroll?.[0]?.status||null,email:outbox?.[0]?.status||null,invoiceUrl:o.status==='pending'&&['PENDING','OVERDUE'].includes(p.status)&&!p.deleted?cardInvoice(p):null};
+}
+async function controlledCardApi(req,env,op){
+  let o=await controlledCardOrder(env);
+  if(op==='production-test-card-status'&&req.method==='GET')return json(await controlledCardResult(env,o));
+  if(!['production-test-card-create','production-test-card-recover'].includes(op)||req.method!=='POST')return json({error:'Operação desconhecida.'},404);
+  if(o.provider_id)return json(await controlledCardResult(env,o));
+  if(o.status!=='pending')return json({error:'Pedido encerrado.'},409);
+  if(op==='production-test-card-create'){
+    let b=await req.json();
+    if(b.confirm!==true||b.amountCents!==1000)return json({error:'Confirme a cobrança real de R$ 10,00.'},400);
+  }
+  let original=(await serverDb(env,'orders?select=id,student_id,provider_id,status,amount_cents,payment_method&id=eq.'+liveTestId+'&limit=1'))?.[0];
+  if(!original||original.status!=='paid'||original.student_id!==o.student_id||original.payment_method!=='pix'||!paymentId.test(original.provider_id||''))return json({error:'Comprador da homologação PIX não localizado.'},409);
+  let oldPayment=await productionPayment(env,original.provider_id);
+  if(!matchesLiveTest(oldPayment,original.amount_cents)||oldPayment.id!==original.provider_id||!customerId.test(oldPayment.customer||''))return json({error:'Cliente original não validado.'},409);
+  let list=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+cardTestId));
+  if(!Array.isArray(list.data)||list.hasMore||list.data.length>1)return json({error:'Não foi possível excluir duplicidade. Confira a Asaas.'},409);
+  if(list.data.length===1){
+    let p=list.data[0];
+    if(!matchesControlledCard(p,o)||p.customer!==oldPayment.customer)return json({error:'Cobrança divergente. Confira a Asaas.'},409);
+    await bindControlledCard(env,o,p);return json(await controlledCardResult(env,await controlledCardOrder(env)));
+  }
+  if(op==='production-test-card-recover'||o.test_create_attempted_at)return json({error:'Nenhuma cobrança vinculável localizada. Confira os logs da Asaas antes de tentar novamente.'},409);
+  let claimed=await serverDb(env,'orders?id=eq.'+cardTestId+'&provider_id=is.null&test_create_attempted_at=is.null&status=eq.pending&amount_cents=eq.1000',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({test_create_attempted_at:new Date().toISOString()})});
+  if(!claimed?.length)return json({error:'Tentativa já registrada. Consulte o resultado.'},409);
+  let p=await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify({customer:oldPayment.customer,billingType:'CREDIT_CARD',value:10,dueDate:new Date(Date.now()+86400000).toISOString().slice(0,10),description:'Victor Cursos - homologacao cartao real',externalReference:productionPrefix+cardTestId})});
+  if(!matchesControlledCard(p,o)||p.customer!==oldPayment.customer)throw Error('Unexpected controlled card payment');
+  await bindControlledCard(env,o,p);
+  return json(await controlledCardResult(env,await controlledCardOrder(env)));
+}
 async function productionTest(req,env,url){try{
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
 if(!serverKeyHeaders(env)||!env.ASAAS_API_KEY||!env.ASAAS_WEBHOOK_TOKEN||env.ASAAS_WEBHOOK_TOKEN.length<32)return json({error:'Credenciais de produção incompletas.'},503);
 let op=url.pathname.split('/').pop();
+if(op.startsWith('production-test-card-'))return await controlledCardApi(req,env,op);
 if(op==='production-test-status'&&req.method==='GET')return json(await liveTestResult(env,await testOrder(env)));
 if(op==='production-test-recover'&&req.method==='POST'){let o=await testOrder(env);if(!o)return json({error:'Nenhum pedido reservado.'},404);if(!o.provider_id){let list=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+liveTestId)),rows=list.data||[];if(rows.length!==1||!matchesLiveTest(rows[0],o.amount_cents))return json({error:'Nenhuma cobrança única correspondente encontrada. Verifique o painel Asaas; não gere uma segunda cobrança.'},409);await bindLiveTest(env,rows[0])}return json(await liveTestResult(env,await testOrder(env)))}
 if((op==='production-test-create'||op==='production-test-retry')&&req.method==='POST'){
@@ -250,7 +302,7 @@ function previewCookie(token){return 'victor_checkout_preview='+token+'; Path=/a
 async function sha256hex(s){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('')}
 function cardInvoice(p,sandbox=false){try{let u=new URL(p.invoiceUrl),valid=sandbox?['sandbox.asaas.com','www.sandbox.asaas.com']:['asaas.com','www.asaas.com'];if(u.protocol==='https:'&&valid.includes(u.hostname)&&u.pathname.startsWith('/i/')&&!u.username&&!u.password)return u.href}catch{}return null}
 async function getCheckoutConfig(env,slug,preview){
-let c=(await serverDb(env,'checkouts?select=id,product_id,offer_id,name,slug,headline,subtitle,accent,allow_pix,allow_card,status,banner_data,portrait_data,producer_name,producer_caption,benefits,support_email,support_whatsapp,show_cover,show_guarantee,show_access,show_security&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!c||c.product_id==='e1a00000-0000-4000-8000-000000000001'||(!preview&&c.status!=='ready'))return null;
+let c=(await serverDb(env,'checkouts?select=id,product_id,offer_id,name,slug,headline,subtitle,accent,allow_pix,allow_card,status,banner_data,portrait_data,producer_name,producer_caption,benefits,support_email,support_whatsapp,show_cover,show_guarantee,show_access,show_security&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!c||[cardTestProduct,'e1a00000-0000-4000-8000-000000000001'].includes(c.product_id)||(!preview&&c.status!=='ready'))return null;
 let p=(await serverDb(env,'products?select=id,name,description,price_cents,cover_data,guarantee_days,access_days,active&id=eq.'+c.product_id+'&limit=1'))?.[0];if(!p||(!preview&&!p.active))return null;
 let price=p.price_cents,offer=null;if(c.offer_id){offer=(await serverDb(env,'product_offers?select=id,name,price_cents,active&id=eq.'+c.offer_id+'&product_id=eq.'+p.id+'&limit=1'))?.[0];if(!offer||(!preview&&!offer.active))return null;price=offer.price_cents}
 return {name:c.name,slug:c.slug,headline:c.headline,subtitle:c.subtitle,accent:c.accent,allowPix:c.allow_pix,allowCard:c.allow_card,banner:c.banner_data,portrait:c.portrait_data,producer:c.producer_name,producerCaption:c.producer_caption,benefits:c.benefits,supportEmail:c.support_email,supportWhatsapp:c.support_whatsapp,showCover:c.show_cover,showGuarantee:c.show_guarantee,showAccess:c.show_access,showSecurity:c.show_security,product:p.name,description:p.description,cover:p.cover_data,guaranteeDays:p.guarantee_days,accessDays:p.access_days,amountCents:price,offerName:offer?.name||null,preview,enabled:!preview&&publicCheckoutEnabled(env)};
@@ -300,6 +352,7 @@ if(o){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(
 let slug=String(b.slug||''),method=b.method,name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),cpf=String(b.cpf||'').replace(/\D/g,''),phone=String(b.phone||'').replace(/\D/g,'');
 if(b.confirm!==true||slug.length>100||!checkoutSlug.test(slug)||!['pix','card'].includes(method)||name.length<2||name.length>180||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!validCpf(cpf)||!/^\d{10,15}$/.test(phone)||!Number.isSafeInteger(b.amountCents))return json({error:'Confira seus dados e confirme o valor da compra.'},400);
 if((phone.length===12||phone.length===13)&&phone.startsWith('55'))phone=phone.slice(2);
+let checkoutRow=(await serverDb(env,'checkouts?select=product_id&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!checkoutRow||[cardTestProduct,'e1a00000-0000-4000-8000-000000000001'].includes(checkoutRow.product_id))return json({error:'Checkout indisponível.'},409);
 let ipHash=await sha256hex(env.SUPABASE_SERVER_KEY+'|checkout|'+(req.headers.get('CF-Connecting-IP')||'unknown')),secretHash=await sha256hex(b.secret);
 let reserved=await serverDb(env,'rpc/reserve_commercial_checkout',{method:'POST',body:JSON.stringify({p_order:b.id,p_secret_hash:secretHash,p_ip_hash:ipHash,p_slug:slug,p_method:method,p_name:name,p_email:email,p_phone:phone,p_expected:b.amountCents})});
 if(reserved?.error){let errors={price_changed:'O preço mudou. Atualize a página antes de continuar.',pending_order:'Já há um pedido aberto para este e-mail. Consulte o pedido anterior ou aguarde antes de tentar novamente.',rate_limit:'Muitas tentativas. Aguarde alguns minutos.',unavailable:'Checkout indisponível.',conflict:'Pedido divergente.',invalid:'Dados inválidos.'};return json({error:errors[reserved.error]||'Não foi possível reservar o pedido.'},reserved.error==='rate_limit'?429:409)}
@@ -351,3 +404,4 @@ if(op==='abort'&&method==='DELETE'){await upload.abort();return json({ok:true})}
 return json({error:'Operação desconhecida.'},404);
 }catch(e){console.error('Content API failed',e?.name||'Error');return json({error:'Não foi possível concluir a operação de armazenamento.'},502)}
 }};
+
