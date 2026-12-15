@@ -21,16 +21,50 @@ async function tokenMatches(a,b){if(!a||!b||a.length>1024||b.length>1024)return 
 function verifiedSandboxPayment(p,rec){return p&&p.id===rec.providerId&&p.externalReference===testPrefix+rec.id&&p.customer===rec.customer&&p.billingType===rec.method&&Math.round(Number(p.value)*100)===rec.amountCents}
 async function currentSandboxPayment(env,rec){let p=await asaasSandbox(env,'/payments/'+encodeURIComponent(rec.providerId));if(!verifiedSandboxPayment(p,rec)){let e=Error('A cobrança retornada não corresponde ao teste registrado.');e.safe=true;throw e}return p}
 function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.providerId,method:rec.method,amountCents:rec.amountCents,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),webhook:rec.webhook||null,createdAt:rec.createdAt,...extra}}
+
+const PRODUCTION='https://api.asaas.com/v3', productionPrefix='victor-order-';
+function serverKeyHeaders(env){let k=env.SUPABASE_SERVER_KEY;if(!k)return null;if(k.startsWith('sb_secret_'))return {apikey:k,'Content-Type':'application/json'};if(/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k))return {apikey:k,Authorization:'Bearer '+k,'Content-Type':'application/json'};return null}
+async function serverDb(env,path,opts={}){let headers=serverKeyHeaders(env);if(!headers)throw Error('Server key missing');let r=await fetch(BASE+'/rest/v1/'+path,{...opts,headers:{...headers,...opts.headers}});if(!r.ok)throw Error('Database error '+r.status);let t=await r.text();return t?JSON.parse(t):null}
+async function productionPayment(env,id){let r=await fetch(PRODUCTION+'/payments/'+encodeURIComponent(id),{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok)throw Error('Asaas payment query failed');return r.json()}
+function cents(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))?Math.round(v*100):null}
+const productionEvents=new Set(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_REFUNDED']);
+async function productionWebhook(req,env){
+try{
+if(!env.ASAAS_WEBHOOK_TOKEN||env.ASAAS_WEBHOOK_TOKEN.length<32||!env.ASAAS_API_KEY)return json({error:'Webhook não configurado.'},503);
+if(!await tokenMatches(req.headers.get('asaas-access-token'),env.ASAAS_WEBHOOK_TOKEN))return json({error:'Token inválido.'},401);
+let len=Number(req.headers.get('Content-Length'));if(len>262144)return json({error:'Evento muito grande.'},413);
+let raw=await req.text();if(raw.length>262144)return json({error:'Evento muito grande.'},413);
+let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON inválido.'},400)}
+if(!productionEvents.has(b?.event))return json({ok:true,ignored:true});
+let ref=b?.payment?.externalReference;if(typeof ref!=='string'||!ref.startsWith(productionPrefix))return json({ok:true,ignored:true});
+let orderId=ref.slice(productionPrefix.length),providerId=b?.payment?.id;
+if(!uuid.test(orderId)||!paymentId.test(providerId||'')||typeof b.id!=='string'||b.id.length<1||b.id.length>255)return json({error:'Evento inválido.'},400);
+if(!serverKeyHeaders(env))return json({error:'Servidor de matrículas ainda não configurado.'},503);
+let orders=await serverDb(env,'orders?select=id,provider_id,amount_cents,fee_cents,payment_method,checkout_id,status,paid_at&id=eq.'+orderId+'&limit=1'),o=orders?.[0];
+if(!o||!o.checkout_id||!o.provider_id)return json({error:'Pedido ainda não vinculado.'},503);
+if(o.provider_id!==providerId)return json({error:'Pedido divergente.'},409);
+let p=await productionPayment(env,providerId),amount=cents(p.value),expectedMethod=o.payment_method==='pix'?'PIX':o.payment_method==='card'?'CREDIT_CARD':null;
+if(p.id!==providerId||p.externalReference!==ref||amount!==o.amount_cents||!expectedMethod||p.billingType!==expectedMethod)return json({error:'Dados da cobrança divergentes.'},409);
+let status=p.status==='REFUNDED'?'refunded':(p.status==='RECEIVED'||p.status==='CONFIRMED'&&expectedMethod==='CREDIT_CARD')?'paid':null;
+if(!status)return json({ok:true,waiting:true});
+let fee=status==='paid'?amount-cents(p.netValue):o.fee_cents;
+if(status==='paid'&&(cents(p.netValue)===null||!Number.isInteger(fee)||fee<0||fee>amount))return json({error:'Taxa da cobrança ainda indisponível.'},503);
+let result=await serverDb(env,'rpc/apply_verified_payment',{method:'POST',body:JSON.stringify({p_event:b.id,p_order:orderId,p_provider_id:providerId,p_amount_cents:amount,p_status:status,p_fee_cents:fee,p_paid_at:o.paid_at||new Date().toISOString()})});
+return json({ok:true,result})
+}catch(e){console.error('Production webhook failed',e?.name||'Error');return json({error:'Processamento indisponível; tente novamente.'},503)}
+}
+
 async function productionStatus(req,env){
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
 try{
 if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
 let configured=!!env.ASAAS_API_KEY;
-if(!configured)return json({environment:'production',configured:false,connected:false});
+let webhookConfigured=!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32,serverConfigured=!!serverKeyHeaders(env),serverConnected=false;if(serverConfigured){try{await serverDb(env,'payment_events?select=id&limit=1');serverConnected=true}catch{}}
+if(!configured)return json({environment:'production',configured:false,connected:false,webhookConfigured,serverConfigured,serverConnected});
 if(env.ASAAS_API_KEY.startsWith('$aact_hmlg_'))return json({environment:'production',configured:true,connected:false,error:'A chave informada pertence ao Sandbox.'});
 let r=await fetch('https://api.asaas.com/v3/payments?limit=1',{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});
 if(r.body)await r.body.cancel();
-return json({environment:'production',configured:true,connected:r.ok,...(!r.ok?{error:'Asaas retornou HTTP '+r.status+'. Verifique a chave e as permissões.'}:{})});
+return json({environment:'production',configured:true,connected:r.ok,webhookConfigured,serverConfigured,serverConnected,...(!r.ok?{error:'Asaas retornou HTTP '+r.status+'. Verifique a chave e as permissões.'}:{})});
 }catch{return json({error:'Não foi possível consultar a conexão de produção.'},502)}
 }
 async function sandboxApi(req,env,url){let op=url.pathname.slice('/api/asaas/'.length),method=req.method;
@@ -77,7 +111,7 @@ return json(sandboxPublic(rec,p))}
 return json({error:'Operação desconhecida.'},404);
 }catch(e){console.error('Sandbox integration failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a operação Sandbox.'},502)}}
 
-export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
