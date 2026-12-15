@@ -14,5 +14,10 @@
       "binding": "COURSE_MEDIA",
       "bucket_name": "areademenbros"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  }
 }

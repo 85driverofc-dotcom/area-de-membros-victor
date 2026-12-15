@@ -28,7 +28,7 @@ async function serverDb(env,path,opts={}){let headers=serverKeyHeaders(env);if(!
 async function productionPayment(env,id){let r=await fetch(PRODUCTION+'/payments/'+encodeURIComponent(id),{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok)throw Error('Asaas payment query failed');return r.json()}
 function cents(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))?Math.round(v*100):null}
 const productionEvents=new Set(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_REFUNDED']);
-async function productionWebhook(req,env){
+async function productionWebhook(req,env,ctx){
 try{
 if(!env.ASAAS_WEBHOOK_TOKEN||env.ASAAS_WEBHOOK_TOKEN.length<32||!env.ASAAS_API_KEY)return json({error:'Webhook não configurado.'},503);
 if(!await tokenMatches(req.headers.get('asaas-access-token'),env.ASAAS_WEBHOOK_TOKEN))return json({error:'Token inválido.'},401);
@@ -50,6 +50,7 @@ if(!status)return json({ok:true,waiting:true});
 let fee=status==='paid'?amount-cents(p.netValue):o.fee_cents;
 if(status==='paid'&&(cents(p.netValue)===null||!Number.isInteger(fee)||fee<0||fee>amount))return json({error:'Taxa da cobrança ainda indisponível.'},503);
 let result=await serverDb(env,'rpc/apply_verified_payment',{method:'POST',body:JSON.stringify({p_event:b.id,p_order:orderId,p_provider_id:providerId,p_amount_cents:amount,p_status:status,p_fee_cents:fee,p_paid_at:o.paid_at||new Date().toISOString()})});
+if(status==='paid'&&accessMailEnabled(env)&&ctx)ctx.waitUntil(processAccessEmails(env,orderId,1).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')));
 return json({ok:true,result})
 }catch(e){console.error('Production webhook failed',e?.name||'Error');return json({error:'Processamento indisponível; tente novamente.'},503)}
 }
@@ -158,7 +159,64 @@ return json(sandboxPublic(rec,p))}
 return json({error:'Operação desconhecida.'},404);
 }catch(e){console.error('Sandbox integration failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a operação Sandbox.'},502)}}
 
-export default {async fetch(req,env){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+
+const STUDENT_URL='https://area-de-membros-victor.85driverofc.workers.dev/aluno/';
+function accessMailEnabled(env){return String(env.ACCESS_EMAIL_ENABLED||'').toLowerCase()==='true'}
+async function finishAccessMail(env,job,ok,error){
+let status=ok?'sent':job.attempts>=5?'failed':'pending';
+return serverDb(env,'access_email_outbox?id=eq.'+job.id+'&status=eq.pending&lease_token=eq.'+job.token,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status,sent_at:ok?new Date().toISOString():null,lease_token:null,lease_until:ok||status==='failed'?null:new Date(Date.now()+Math.min(60,5*2**(job.attempts-1))*60000).toISOString(),last_error:ok?null:error})});
+}
+async function processAccessEmails(env,orderId=null,limit=3){
+if(!accessMailEnabled(env)||!serverKeyHeaders(env))return {enabled:false,processed:0};
+let processed=0;
+for(let i=0;i<limit;i++){
+let job=await serverDb(env,'rpc/claim_access_email',{method:'POST',body:JSON.stringify({p_order:orderId})});if(!job)break;
+if(!uuid.test(job.id)||!uuid.test(job.token)||typeof job.email!=='string'||job.email.length>254){throw Error('Invalid email job')}
+let code='auth_error',ok=false;
+try{
+let headers=job.existing?{'Content-Type':'application/json',apikey:KEY}:serverKeyHeaders(env);
+let action=job.existing?'recover':'invite';
+let response=await fetch(BASE+'/auth/v1/'+action+'?redirect_to='+encodeURIComponent(STUDENT_URL),{method:'POST',headers,body:JSON.stringify({email:job.email})});
+ok=response.ok;code='auth_http_'+response.status;if(response.body)await response.body.cancel();
+}catch{code='auth_network_error'}
+await finishAccessMail(env,job,ok,code);
+if(ok)processed++;
+if(orderId)break;
+}
+return {enabled:true,processed};
+}
+async function studentIdentity(token){
+if(!token||token.length>8192)return null;
+let r=await fetch(BASE+'/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+token}});
+if(!r.ok)return null;
+let u=await r.json();return uuid.test(u?.id||'')&&u.email_confirmed_at?u.id:null;
+}
+function studentCookie(value,maxAge){return 'victor_student_media='+value+'; Path=/api/student/file; Max-Age='+maxAge+'; HttpOnly; Secure; SameSite=Strict'}
+async function studentApi(req,env,url){
+let op=url.pathname.split('/').pop(),method=req.method;
+try{
+if(op==='file-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':studentCookie('',0)});
+let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
+if(op==='file'&&method==='GET'&&!token)token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_student_media=([^;]+)/)?.[1];
+let uid=await studentIdentity(token);if(!uid)return json({error:'Entre na sua conta para continuar.'},401);
+let catalog=await serverDb(env,'rpc/student_catalog',{method:'POST',body:JSON.stringify({p_uid:uid})});
+if(!catalog)return json({error:'Nenhuma conta de aluno vinculada a este e-mail.'},403);
+if(op==='catalog'&&method==='GET')return json(catalog,200,{'Set-Cookie':studentCookie(token,1800)});
+if(op==='file'&&method==='GET'){
+let key=url.searchParams.get('key')||'';
+if(!objectKey.test(key)||!catalog.courses.some(p=>p.modules.some(m=>m.lessons.some(l=>l.video_key===key||l.materials.some(t=>t.key===key)))))return json({error:'Conteúdo não liberado.'},403);
+if(!env.COURSE_MEDIA)return json({error:'Arquivo indisponível.'},503);
+let obj=await env.COURSE_MEDIA.head(key);if(!obj)return json({error:'Arquivo não encontrado.'},404);
+let headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Content-Type':key.endsWith('.mp4')?'video/mp4':'application/pdf','Content-Disposition':key.endsWith('.pdf')?'attachment; filename="material.pdf"':'inline'});
+let range=req.headers.get('Range'),offset=0,length=obj.size,status=200;
+if(range){let m=range.match(/^bytes=(\d*)-(\d*)$/);if(!m||(!m[1]&&!m[2]))return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+obj.size}});if(!m[1]){length=Math.min(obj.size,Number(m[2]));offset=obj.size-length}else{offset=Number(m[1]);length=Math.min(obj.size-1,m[2]?Number(m[2]):obj.size-1)-offset+1}if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||offset>=obj.size||length<=0)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+obj.size}});status=206;headers.set('Content-Range','bytes '+offset+'-'+(offset+length-1)+'/'+obj.size)}
+let file=await env.COURSE_MEDIA.get(key,range?{range:{offset,length}}:undefined);if(!file)return json({error:'Arquivo não encontrado.'},404);headers.set('Content-Length',String(length));return new Response(file.body,{status,headers});
+}
+return json({error:'Operação desconhecida.'},404)
+}catch(e){console.error('Student API failed',e?.name||'Error');return json({error:'Não foi possível consultar seu acesso. Tente novamente.'},503)}
+}
+
+export default {async scheduled(event,env,ctx){ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
