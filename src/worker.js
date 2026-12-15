@@ -23,8 +23,8 @@ async function currentSandboxPayment(env,rec){let p=await asaasSandbox(env,'/pay
 function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.providerId,method:rec.method,amountCents:rec.amountCents,status:p.status,confirmed:['CONFIRMED','RECEIVED'].includes(p.status),webhook:rec.webhook||null,createdAt:rec.createdAt,...extra}}
 
 const PRODUCTION='https://api.asaas.com/v3', productionPrefix='victor-order-';
-function serverKeyHeaders(env){let k=env.SUPABASE_SERVER_KEY;if(!k)return null;if(k.startsWith('sb_secret_'))return {apikey:k,'Content-Type':'application/json'};if(/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k))return {apikey:k,Authorization:'Bearer '+k,'Content-Type':'application/json'};return null}
-async function serverDb(env,path,opts={}){let headers=serverKeyHeaders(env);if(!headers)throw Error('Server key missing');let r=await fetch(BASE+'/rest/v1/'+path,{...opts,headers:{...headers,...opts.headers}});if(!r.ok)throw Error('Database error '+r.status);let t=await r.text();return t?JSON.parse(t):null}
+function serverKeyHeaders(env){let k=String(env.SUPABASE_SERVER_KEY||'').trim();if(!k)return null;let headers={'Content-Type':'application/json','Accept':'application/json','User-Agent':'VictorCursosBackend/1.0'};if(/^sb_secret_[A-Za-z0-9_-]+$/.test(k))return {...headers,apikey:k};if(/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k))return {...headers,apikey:k,Authorization:'Bearer '+k};return null}
+async function serverDb(env,path,opts={}){let headers=serverKeyHeaders(env);if(!headers)throw Error('Server key missing');let r=await fetch(BASE+'/rest/v1/'+path,{...opts,headers:{...headers,...opts.headers}});if(!r.ok){let e=Error('Database request failed');e.httpStatus=r.status;throw e}let t=await r.text();return t?JSON.parse(t):null}
 async function productionPayment(env,id){let r=await fetch(PRODUCTION+'/payments/'+encodeURIComponent(id),{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok)throw Error('Asaas payment query failed');return r.json()}
 function cents(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))?Math.round(v*100):null}
 const productionEvents=new Set(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_REFUNDED']);
@@ -59,12 +59,12 @@ let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
 try{
 if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
 let configured=!!env.ASAAS_API_KEY;
-let webhookConfigured=!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32,serverConfigured=!!serverKeyHeaders(env),serverConnected=false;if(serverConfigured){try{await serverDb(env,'payment_events?select=id&limit=1');serverConnected=true}catch{}}
-if(!configured)return json({environment:'production',configured:false,connected:false,webhookConfigured,serverConfigured,serverConnected});
+let webhookConfigured=!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32,serverConfigured=!!serverKeyHeaders(env),serverConnected=false,serverError='';if(serverConfigured){try{let rows=await serverDb(env,'payment_events?select=id&limit=1');if(!Array.isArray(rows))throw Error('Invalid response');serverConnected=true}catch(e){serverError=e.httpStatus===401?'Supabase HTTP 401: chave rejeitada. Confira se a chave secreta é deste projeto e está ativa.':e.httpStatus===403?'Supabase HTTP 403: chave sem permissão de servidor. Use uma Secret key, não Publishable.':e.httpStatus===404?'Supabase HTTP 404: tabela de pagamentos não disponível pela API.':e.httpStatus?'Supabase HTTP '+e.httpStatus+': falha na consulta.':'Falha na comunicação do servidor com Supabase.'}}else{serverError=env.SUPABASE_SERVER_KEY?'Formato da chave inválido. Use uma chave sb_secret_ ou service_role válida.':'Secret SUPABASE_SERVER_KEY não encontrado no Worker.'}
+if(!configured)return json({environment:'production',configured:false,connected:false,webhookConfigured,serverConfigured,serverConnected,serverError});
 if(env.ASAAS_API_KEY.startsWith('$aact_hmlg_'))return json({environment:'production',configured:true,connected:false,error:'A chave informada pertence ao Sandbox.'});
 let r=await fetch('https://api.asaas.com/v3/payments?limit=1',{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});
 if(r.body)await r.body.cancel();
-return json({environment:'production',configured:true,connected:r.ok,webhookConfigured,serverConfigured,serverConnected,...(!r.ok?{error:'Asaas retornou HTTP '+r.status+'. Verifique a chave e as permissões.'}:{})});
+return json({environment:'production',configured:true,connected:r.ok,webhookConfigured,serverConfigured,serverConnected,serverError,...(!r.ok?{error:'Asaas retornou HTTP '+r.status+'. Verifique a chave e as permissões.'}:{})});
 }catch{return json({error:'Não foi possível consultar a conexão de produção.'},502)}
 }
 async function sandboxApi(req,env,url){let op=url.pathname.slice('/api/asaas/'.length),method=req.method;
