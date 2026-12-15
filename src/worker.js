@@ -59,11 +59,11 @@ const liveTestId='e1a00000-0000-4000-8000-000000000003';
 async function liveAsaas(env,path,opts={}){let r=await fetch(PRODUCTION+path,{...opts,headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok){let detail='';try{let b=await r.json();detail=(Array.isArray(b.errors)?b.errors:[]).slice(0,3).map(x=>String(x.description||x.code||'').replace(/(?:\$aact_|sb_secret_|sb_publishable_)[^\s,;]+/gi,'[oculto]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[e-mail oculto]').replace(/\b\d[\d.\-/ ]{8,}\d\b/g,'[número oculto]').slice(0,350)).filter(Boolean).join(' | ')}catch{}let e=Error('Asaas HTTP '+r.status+' — '+(opts.method||'GET')+' '+(path.startsWith('/customers')?'/customers':'/payments')+(detail?': '+detail:'. Consulte os Logs de Requisições na Asaas.'));e.safe=true;throw e}return r.json()}
 function validCpf(v){if(!/^\d{11}$/.test(v)||/^(\d)\1{10}$/.test(v))return false;for(let n of [9,10]){let sum=0;for(let i=0;i<n;i++)sum+=Number(v[i])*(n+1-i);if(((sum*10)%11)%10!==Number(v[n]))return false}return true}
 async function testOrder(env){let rows=await serverDb(env,'orders?select=id,provider_id,amount_cents,status,fee_cents,paid_at,test_create_attempted_at&id=eq.'+liveTestId+'&limit=1');return rows?.[0]||null}
-function matchesLiveTest(p,amount=500){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+liveTestId&&p.billingType==='PIX'&&cents(p.value)===amount}
+function matchesLiveTest(p,amount=1000){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+liveTestId&&p.billingType==='PIX'&&cents(p.value)===amount}
 async function bindLiveTest(env,p){let o=await testOrder(env);if(!o||!matchesLiveTest(p,o.amount_cents))throw Error('Invalid payment');let rows=await serverDb(env,'orders?id=eq.'+liveTestId+'&provider_id=is.null&amount_cents=eq.'+o.amount_cents,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({provider_id:p.id})});if(!rows?.length){let o=await testOrder(env);if(o?.provider_id!==p.id)throw Error('Payment binding conflict')}}
 async function liveTestResult(env,o){
 if(!o)return {exists:false};
-if(!o.provider_id)return {exists:true,id:o.id,amountCents:o.amount_cents,status:'unlinked',attempted:!!o.test_create_attempted_at,warning:o.test_create_attempted_at?'Tentativa registrada. Consulte a cobrança existente e os logs da Asaas antes de qualquer nova tentativa.':'Pedido reservado. O sistema verificará a Asaas antes de gerar um PIX de R$ 5,00.'};
+if(!o.provider_id)return {exists:true,id:o.id,amountCents:o.amount_cents,status:'unlinked',attempted:!!o.test_create_attempted_at&&o.amount_cents===1000,warning:o.test_create_attempted_at&&o.amount_cents===1000?'Tentativa registrada. Consulte a cobrança existente e os logs da Asaas antes de qualquer nova tentativa.':'Pedido reservado. O sistema verificará se existe cobrança anterior antes de gerar um PIX de R$ 10,00.'};
 let p=await productionPayment(env,o.provider_id);if(!matchesLiveTest(p,o.amount_cents)||p.id!==o.provider_id)throw Error('Payment mismatch');
 let [events,enroll,outbox]=await Promise.all([serverDb(env,'payment_events?select=verified_status,created_at&order_id=eq.'+o.id+'&order=created_at.desc&limit=10'),serverDb(env,'enrollments?select=id,status&order_id=eq.'+o.id),serverDb(env,'access_email_outbox?select=status&order_id=eq.'+o.id)]);
 let extra={};if(p.status==='PENDING'&&!p.deleted){try{let qr=await liveAsaas(env,'/payments/'+encodeURIComponent(p.id)+'/pixQrCode');if(typeof qr.encodedImage==='string'&&qr.encodedImage.length<1000000&&/^[A-Za-z0-9+/=]+$/.test(qr.encodedImage))extra.qr=qr.encodedImage;if(typeof qr.payload==='string'&&qr.payload.length<4096)extra.payload=qr.payload}catch{extra.warning='QR Code indisponível. Confira a cobrança na Asaas.'}}
@@ -75,13 +75,13 @@ let op=url.pathname.split('/').pop();
 if(op==='production-test-status'&&req.method==='GET')return json(await liveTestResult(env,await testOrder(env)));
 if(op==='production-test-recover'&&req.method==='POST'){let o=await testOrder(env);if(!o)return json({error:'Nenhum pedido reservado.'},404);if(!o.provider_id){let list=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+liveTestId)),rows=list.data||[];if(rows.length!==1||!matchesLiveTest(rows[0],o.amount_cents))return json({error:'Nenhuma cobrança única correspondente encontrada. Verifique o painel Asaas; não gere uma segunda cobrança.'},409);await bindLiveTest(env,rows[0])}return json(await liveTestResult(env,await testOrder(env)))}
 if((op==='production-test-create'||op==='production-test-retry')&&req.method==='POST'){
-let b=await req.json();if(b.confirm!==true)return json({error:'Confirme a cobrança real de R$ 5,00.'},400);
+let b=await req.json();if(b.confirm!==true||b.amountCents!==1000)return json({error:'Confirme a cobrança real de R$ 10,00 na versão atualizada do painel.'},400);
 let o=await testOrder(env);
 if(o?.provider_id)return json(await liveTestResult(env,o));
 let list=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+liveTestId));
 if(!Array.isArray(list.data)||list.hasMore)return json({error:'Não foi possível excluir duplicidade. Confira a Asaas.'},409);
 if(list.data.length){if(o&&list.data.length===1&&matchesLiveTest(list.data[0],o.amount_cents)){await bindLiveTest(env,list.data[0]);return json(await liveTestResult(env,await testOrder(env)))}return json({error:'Já existe cobrança com esta referência. Não será criada outra.'},409)}
-if(o&&(o.status!=='pending'||o.test_create_attempted_at))return json({error:'Tentativa já registrada. Consulte o motivo da rejeição na Asaas; nenhuma nova cobrança será criada automaticamente.'},409);
+if(o&&(o.status!=='pending'||![200,500,1000].includes(o.amount_cents)||(o.amount_cents===1000&&o.test_create_attempted_at)))return json({error:'Tentativa já registrada. Consulte o motivo da rejeição na Asaas; nenhuma nova cobrança será criada automaticamente.'},409);
 let ref='victor-test-customer-'+liveTestId,customers=await liveAsaas(env,'/customers?limit=2&externalReference='+encodeURIComponent(ref));
 if(!Array.isArray(customers.data)||customers.hasMore||customers.data.length>1||customers.data.some(c=>c.externalReference!==ref||!customerId.test(c.id||'')))return json({error:'Cadastro do comprador não pôde ser identificado de forma única.'},409);
 let customer=customers.data[0];
@@ -93,10 +93,10 @@ let reserved=await serverDb(env,'rpc/reserve_controlled_pix_test',{method:'POST'
 customer=await liveAsaas(env,'/customers',{method:'POST',body:JSON.stringify({name,cpfCnpj:cpf,email,notificationDisabled:true,externalReference:ref})});
 }
 if(!customerId.test(customer?.id||''))return json({error:'Cliente original não localizado na Asaas. Confira os logs de requisições.'},409);
-let claimed=await serverDb(env,'rpc/claim_controlled_pix_create',{method:'POST',body:'{}'});if(claimed!==true)return json({error:'Tentativa já reservada. Consulte o resultado.'},409);
+let claimed=await serverDb(env,'rpc/claim_controlled_pix_ten',{method:'POST',body:'{}'});if(claimed!==true)return json({error:'Tentativa já reservada. Consulte o resultado.'},409);
 let dueDate=new Date(Date.now()+86400000).toISOString().slice(0,10);
-let p=await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify({customer:customer.id,billingType:'PIX',value:5,dueDate,description:'Victor Cursos - homologacao PIX',externalReference:productionPrefix+liveTestId})});
-if(!matchesLiveTest(p,500)||p.customer!==customer.id)throw Error('Unexpected payment');
+let p=await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify({customer:customer.id,billingType:'PIX',value:10,dueDate,description:'Victor Cursos - homologacao PIX',externalReference:productionPrefix+liveTestId})});
+if(!matchesLiveTest(p,1000)||p.customer!==customer.id)throw Error('Unexpected payment');
 await bindLiveTest(env,p);return json(await liveTestResult(env,await testOrder(env)))}
 return json({error:'Operação desconhecida.'},404)
 }catch(e){console.error('Production test failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a homologação. Consulte o pedido existente antes de qualquer nova tentativa.'},502)}}
