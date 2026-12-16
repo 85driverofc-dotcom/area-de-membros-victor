@@ -312,19 +312,26 @@ function parseDirectCard(b,req,email,phone){
 }
 // Do not use the generic Asaas helper for requests containing card data. Never expose or log the upstream error payload.
 async function directCardPayment(env,path,payment,card){
- let r=await fetch(PRODUCTION+path,{method:'POST',headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'},body:JSON.stringify({...payment,...card})});
+ let r=await fetch(PRODUCTION+path,{method:'POST',redirect:'error',headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'},body:JSON.stringify({...payment,...card})});
  if(!r.ok){if(r.body)await r.body.cancel();let e=Error('Card authorization not completed');e.httpStatus=r.status;throw e}
  let p=await r.json();
  return {id:p.id,customer:p.customer,externalReference:p.externalReference,billingType:p.billingType,value:p.value,netValue:p.netValue,status:p.status,deleted:p.deleted};
 }
 function checkoutAdminToken(req){return req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1]}
+// One authenticated, fixed R$10 order only. Public sales remain independently opt-in.
+function internalCardReady(env){
+ return String(env.CHECKOUT_TEST_CARD_ENABLED??'true').toLowerCase()==='true' &&
+ String(env.CHECKOUT_DIRECT_CARD_ENABLED??'').toLowerCase()!=='false' &&
+ !!env.ASAAS_API_KEY && !!env.ASAAS_WEBHOOK_TOKEN && env.ASAAS_WEBHOOK_TOKEN.length>=32 &&
+ !!serverKeyHeaders(env) && accessMailEnabled(env);
+}
 async function directTestConfig(env){
  const o=await controlledCardOrder(env);
  if(!o.provider_id)return null;
  const p=await productionPayment(env,o.provider_id);
  if(!matchesControlledCard(p,o))return null;
- const enabled=directCardEnabled(env)&&o.status==='pending'&&p.status==='PENDING'&&!p.deleted&&!o.checkout_started_at;
- return {name:'Homologação cartão real',slug:'homologacao-cartao-interna-e1a',headline:'Teste de pagamento por cartão',subtitle:'Pedido de teste interno. O pagamento de R$ 10,00 é real quando habilitado.',product:'Homologação Asaas — cartão real',accent:'#2563eb',amountCents:1000,allowPix:false,allowCard:true,cardDirectEnabled:enabled,enabled,cardTest:true,preview:false,showSecurity:true,showAccess:true,accessDays:1,testStatus:o.status,providerStatus:p.status,captureStarted:!!o.checkout_started_at};
+ const enabled=internalCardReady(env)&&o.status==='pending'&&p.status==='PENDING'&&!p.deleted&&!o.checkout_started_at;
+ return {name:'Homologação cartão real',slug:'homologacao-cartao-interna-e1a',headline:'Teste de pagamento por cartão',subtitle:'Use o mesmo e-mail do teste PIX.',product:'Homologação Asaas — cartão real',accent:'#2563eb',amountCents:1000,allowPix:false,allowCard:true,cardDirectEnabled:enabled,enabled,cardTest:true,preview:false,showSecurity:true,showAccess:true,accessDays:1,testStatus:o.status,providerStatus:p.status,captureStarted:!!o.checkout_started_at};
 }
 function directTestView(o,p){
  if(p&&!matchesControlledCard(p,o))throw Error('Controlled card payment mismatch');
@@ -335,13 +342,13 @@ async function directTestPayment(req,env,ctx,b){
  if(!o.provider_id)return json({error:'Gere a cobrança de homologação primeiro.'},409);
  let p=await productionPayment(env,o.provider_id);
  if(!matchesControlledCard(p,o))return json({error:'Pedido divergente.'},409);
- if(o.status!=='pending'||p.status!=='PENDING'||p.deleted)return json(directTestView(o,p));
- if(!directCardEnabled(env))return json({error:'Recebimento direto de cartão ainda não habilitado.'},503);
+ if(o.status!=='pending'||p.status!=='PENDING'||p.deleted||o.checkout_started_at)return json(directTestView(o,p));
+ if(!internalCardReady(env))return json({error:'Recebimento direto de cartão ainda não habilitado.'},503);
  let email=String(b.email||'').trim().toLowerCase(),phone=String(b.phone||'').replace(/\D/g,''),cpf=String(b.cpf||'').replace(/\D/g,'');
  if((phone.length===12||phone.length===13)&&phone.startsWith('55'))phone=phone.slice(2);
  let student=(await serverDb(env,'students?select=email&id=eq.'+o.student_id+'&limit=1'))?.[0];
  let card=parseDirectCard(b,req,email,phone);
- if(b.confirm!==true||b.amountCents!==1000||!student||email!==String(student.email).toLowerCase()||!validCpf(cpf)||!/^\d{10,11}$/.test(phone)||!card)return json({error:'Confira os dados do cartão, telefone e e-mail utilizado no teste PIX.'},400);
+ if(b.slug!=='homologacao-cartao-interna-e1a'||b.method!=='card'||b.confirm!==true||b.amountCents!==1000||!student||email!==String(student.email).toLowerCase()||!validCpf(cpf)||!/^\d{10,11}$/.test(phone)||!card)return json({error:'Confira os dados do cartão, telefone e e-mail utilizado no teste PIX.'},400);
  // The timestamp is claimed atomically for this fixed internal order. Never issue a second capture after an inconclusive response.
  let claimed=await serverDb(env,'orders?id=eq.'+cardTestId+'&provider_id=eq.'+o.provider_id+'&checkout_started_at=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({checkout_started_at:new Date().toISOString()})});
  if(!claimed?.length)return json({error:'Já existe uma tentativa de pagamento. Consulte o resultado antes de prosseguir.'},409);
@@ -386,14 +393,14 @@ async function checkoutApi(req,env,url,ctx){
 let op=url.pathname.split('/').pop();
 try{
 if(op==='preview'&&req.method==='POST'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);let slug=url.searchParams.get('slug')||'';if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);let test=url.searchParams.get('cardtest')==='1';if(test&&slug!=='homologacao-cartao-interna-e1a')return json({error:'Teste inválido.'},400);return json({url:'/checkout/'+slug+(test?'?cardtest=1':'?preview=1')},200,{'Set-Cookie':previewCookie(token)})}
-if(op==='config'&&req.method==='GET'){let slug=url.searchParams.get('slug')||'',preview=url.searchParams.get('preview')==='1';if(url.searchParams.get('cardtest')==='1'){if(slug!=='homologacao-cartao-interna-e1a'||!await admin(checkoutAdminToken(req)))return json({error:'Abra o teste pelo painel administrativo.'},401);let c=await directTestConfig(env);return c?json(c):json({error:'Cobrança de teste não localizada.'},404)}if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);
+if(op==='config'&&req.method==='GET'){let slug=url.searchParams.get('slug')||'',preview=url.searchParams.get('preview')==='1';if(url.searchParams.get('cardtest')==='1'){if(url.protocol!=='https:'||slug!=='homologacao-cartao-interna-e1a'||!await admin(checkoutAdminToken(req)))return json({error:'Abra o teste pelo painel administrativo.'},401);let c=await directTestConfig(env);return c?json(c):json({error:'Cobrança de teste não localizada.'},404)}if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);
 if(preview){let token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1];if(!await admin(token))return json({error:'Abra a prévia pelo painel administrativo.'},401)}else if(!publicCheckoutEnabled(env))return json({error:'Este checkout ainda não está publicado.'},404);
 let c=await getCheckoutConfig(env,slug,preview);return c?json(c):json({error:'Checkout indisponível.'},404)}
 if(['test-card-status','test-card-pay'].includes(op)){
- if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||!await admin(checkoutAdminToken(req)))return json({error:'Acesso administrativo necessário.'},401);
+ if(url.protocol!=='https:'||req.method!=='POST'||req.headers.get('Origin')!==url.origin||!await admin(checkoutAdminToken(req)))return json({error:'Acesso administrativo necessário.'},401);
  if(op==='test-card-status'){let o=await controlledCardOrder(env);let p=o.provider_id?await productionPayment(env,o.provider_id):null;return json(directTestView(o,p))}
- if(!directCardEnabled(env))return json({error:'Recebimento direto de cartão ainda não habilitado.'},503);
- if(!req.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Pedido inválido.'},400);
+ if(!internalCardReady(env))return json({error:'Recebimento direto de cartão ainda não habilitado.'},503);
+ if(req.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json'||Number(req.headers.get('Content-Length'))>12000)return json({error:'Pedido inválido.'},400);
  let raw=await req.text();if(raw.length>12000)return json({error:'Pedido inválido.'},413);let b;try{b=JSON.parse(raw)}catch{return json({error:'Pedido inválido.'},400)}
  return await directTestPayment(req,env,ctx,b);
 }
@@ -436,7 +443,7 @@ await bindCheckoutPayment(env,o,p);return json(await checkoutResult(env,o,p,true
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
 }
 
-export default {async scheduled(event,env,ctx){ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-vyNdKFDxz6OXhXJW7hd8fusqGId3sqxsXW/3VLGtTRg='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async scheduled(event,env,ctx){ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-ygz+L1oXO+4A3+48xRwyMby/uiLg1+Jss8LsFpjcTn8='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];

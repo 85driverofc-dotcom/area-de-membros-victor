@@ -1,9 +1,10 @@
 # Checkout transparente: cartão de crédito
 
-A integração suporta uma cobrança única por cartão, a partir do checkout próprio, através da API de produção da Asaas. A validação de segurança PCI DSS ainda não foi realizada. Não habilite a coleta de dados de cartões reais até definir e atender o escopo aplicável com a Asaas e uma avaliação especializada, conforme necessário.
+A integração suporta uma cobrança única por cartão, a partir do checkout próprio, através da API de produção da Asaas. A revisão do código não atesta conformidade PCI DSS. O titular da operação deve avaliar o escopo e manter os controles aplicáveis, inclusive para testes reais.
 
 ## Bloqueios e teste
-- CHECKOUT_DIRECT_CARD_ENABLED: ausente ou false por padrão. O endpoint de captura rejeita requisições antes de ler os dados do cartão. O formulário da prévia fica desabilitado. Habilite somente depois da validação de segurança.
+- CHECKOUT_DIRECT_CARD_ENABLED=true habilita o cartão comercial quando o checkout público também está ativo. Ausente mantém o comercial desativado. O valor explícito false também interrompe o teste interno.
+- CHECKOUT_TEST_CARD_ENABLED=false desliga o teste interno. Quando ausente, o teste exige sessão administrativa, HTTPS, credenciais, pedido fixo e cobrança pendente de R$ 10 ainda sem tentativa de captura. A prévia comercial não aceita pagamentos.
 - CHECKOUT_PUBLIC_ENABLED: continua separado e desabilitado. Não é necessário habilitar vendas públicas para realizar o teste interno autorizado.
 - Integrações > Produção > Homologação cartão real > Consultar resultado > Abrir checkout próprio: reutiliza a cobrança de homologação de R$ 10 sem criar outra. O teste exige autenticação administrativa e autorização expressa. Uma tentativa de captura é reservada no banco antes da chamada e não é repetida automaticamente se houver timeout ou resposta inconclusiva. Consulte a Asaas antes de decidir sobre reprocessamento.
 - O acesso ao curso depende da confirmação validada na API e do webhook. O teste interno aguarda o webhook real.
