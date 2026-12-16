@@ -315,9 +315,45 @@ if(op==='file-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':st
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
 if(op==='file'&&method==='GET'&&!token)token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_student_media=([^;]+)/)?.[1];
 let uid=await studentIdentity(token);if(!uid)return json({error:'Entre na sua conta para continuar.'},401);
+if(op==='progress'&&method==='POST'){
+ if(req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')?.split(';')[0]!=='application/json')return json({error:'Requisição inválida.'},403);
+ if(Number(req.headers.get('Content-Length'))>1024)return json({error:'Requisição inválida.'},413);
+ const raw=await req.text();
+ let b;try{b=JSON.parse(raw)}catch{}
+ if(raw.length>1024||!uuid.test(b?.lesson||'')||(b.media!==null&&!objectKey.test(b.media||''))||
+    !Number.isInteger(b.seconds)||!Number.isInteger(b.duration)||b.seconds<0||b.seconds>b.duration||
+    b.duration>604800||(!b.media&&b.duration!==0)||![true,false,null].includes(b.done))return json({error:'Progresso inválido.'},400);
+ const saved=await serverDb(env,'rpc/record_lesson_progress',{method:'POST',body:JSON.stringify({
+   p_uid:uid,p_lesson:b.lesson,p_media:b.media,p_seconds:b.seconds,p_duration:b.duration,p_done:b.done
+ })});
+ return saved===true?json({saved:true},200,{'Set-Cookie':studentCookie(token,1800)}):json({error:'Aula não liberada.'},403);
+}
 let catalog=await serverDb(env,'rpc/student_catalog',{method:'POST',body:JSON.stringify({p_uid:uid})});
 if(!catalog)return json({error:'Nenhuma conta de aluno vinculada a este e-mail.'},403);
-if(op==='catalog'&&method==='GET')return json(catalog,200,{'Set-Cookie':studentCookie(token,1800)});
+if(op==='catalog'&&method==='GET'){
+ const ids=catalog.courses.map(c=>c.id).filter(id=>uuid.test(id));
+ if(ids.length){
+   const list='&product_id=in.('+ids.join(',')+')';
+   const [progress,support,products]=await Promise.allSettled([
+    serverDb(env,'student_lesson_progress?select=lesson_id,media_key,seconds,duration,completed,updated_at&user_id=eq.'+uid+'&order=updated_at.desc'),
+    serverDb(env,'checkouts?select=product_id,support_email,support_whatsapp,slug'+list+'&order=sales_enabled.desc,created_at.desc'),
+    serverDb(env,'products?select=id,cover_data&id=in.('+ids.join(',')+')')
+   ]);
+   catalog.syncAvailable=progress.status==='fulfilled';
+   const byLesson=new Map((progress.value||[]).map(r=>[r.lesson_id,r]));
+   for(const course of catalog.courses){
+    const contact=support.value?.find(c=>c.product_id===course.id&&(c.support_email||c.support_whatsapp));
+    course.contact={email:contact?.support_email||'',phone:contact?.support_whatsapp||''};
+    course.cover=products.value?.find(p=>p.id===course.id)?.cover_data||null;
+    for(const m of course.modules)for(const l of m.lessons){
+      const row=byLesson.get(l.id);
+      if(row&&row.media_key===l.video_key)l.progress={seconds:row.seconds,duration:row.duration,completed:row.completed,updated:row.updated_at};
+    }
+   }
+ }
+ return json(catalog,200,{'Set-Cookie':studentCookie(token,1800)});
+}
+
 if(op==='file'&&method==='GET'){
 let key=url.searchParams.get('key')||'';
 if(!objectKey.test(key)||!catalog.courses.some(p=>p.modules.some(m=>m.lessons.some(l=>l.video_key===key||l.materials.some(t=>t.key===key)))))return json({error:'Conteúdo não liberado.'},403);
