@@ -363,8 +363,12 @@ async function readCardView(env,o,p){
  try{rows=await serverDb(env,'card_attempt_checks?select=source,result&order_id=eq.'+o.id+'&attempt_at=eq.'+encodeURIComponent(o.checkout_started_at)+'&source=in.(capture,refusal)')}catch{return view}
  const reason=rows?.find(x=>x.source==='refusal')?.result||rows?.find(x=>x.source==='capture')?.result;
  if(Object.hasOwn(cardMessages,reason))view.warning=cardMessages[reason]+' A fatura continua aberta. Não repita o pagamento.';
+ else if(reason==='PENDING')view.warning='A Asaas respondeu PENDING ao envio do cartão. A fatura está aberta. Não repita o pagamento.';
  else if(!reason)view.warning='Fatura em aberto (PENDING). Sem registro da resposta original do cartão. Não pague novamente.';
  return view;
+}
+function safeCardState(p){
+ return p.deleted?'DELETED':['PENDING','CONFIRMED','RECEIVED','OVERDUE','AWAITING_RISK_ANALYSIS'].includes(p.status)?p.status:'OTHER';
 }
 async function checkPendingCard(env){
  const o=await controlledCardOrder(env);
@@ -373,7 +377,7 @@ async function checkPendingCard(env){
  let p;
  try{p=await productionPayment(env,o.provider_id);if(!matchesControlledCard(p,o))throw Error('Mismatch')}
  catch{await saveCheck(env,o,'lookup','UNAVAILABLE');return}
- const state=p.deleted?'DELETED':['PENDING','CONFIRMED','RECEIVED','OVERDUE','AWAITING_RISK_ANALYSIS'].includes(p.status)?p.status:'OTHER';
+ const state=safeCardState(p);
  await reconcileInternalCard(env,o,p);
  await saveCheck(env,o,'lookup',state);
 }
@@ -445,17 +449,31 @@ async function directTestPayment(req,env,ctx,b){
  // The timestamp is claimed atomically for this fixed internal order. Never issue a second capture after an inconclusive response.
  let claimed=await serverDb(env,'orders?id=eq.'+cardTestId+'&provider_id=eq.'+o.provider_id+'&checkout_started_at=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({checkout_started_at:new Date().toISOString()})});
  if(!claimed?.length)return json({error:'Já existe uma tentativa de pagamento. Consulte o resultado antes de prosseguir.'},409);
- try{let result=await directCardPayment(env,'/payments/'+encodeURIComponent(o.provider_id)+'/payWithCreditCard',{},card);
- if(!matchesControlledCard(result,o))throw Error('Unexpected card status');
+ // Existing invoice and commercial creation have separate Asaas request schemas.
+ const attempt=claimed[0];
+ let result,reason;
+ try{
+   result=await directCardPayment(env,'/payments/'+encodeURIComponent(o.provider_id)+'/payWithCreditCard',{},
+     {creditCard:card.creditCard,creditCardHolderInfo:card.creditCardHolderInfo});
+   if(!matchesControlledCard(result,o))throw Error('Unexpected card status');
+ }catch(e){
+   result=null;
+   reason=Object.hasOwn(cardMessages,e.category)?e.category:'UNKNOWN';
+ }
+ // Preserve the gateway outcome even if a subsequent enrollment or status query fails.
+ await saveCheck(env,attempt,'capture',reason||safeCardState(result)).catch(()=>{});
+ if(!result){
+   // Read-only recovery. Never resubmit the card after a timeout or ambiguous error.
+   const warning=cardMessages[reason]+' Não repita o pagamento.';
+   try{result=await productionPayment(env,o.provider_id)}catch{}
+   if(!result||!matchesControlledCard(result,o))return json({id:o.id,status:'pending',method:'card',amountCents:1000,warning});
+ }
  const current=await controlledCardOrder(env);
  await reconcileInternalCard(env,current,result,ctx);
- return json(directTestView(current,result));
- }catch(e){
- // Do not clear the capture lock automatically: an inconclusive response might have processed the card.
- const reason=Object.hasOwn(cardMessages,e.category)?e.category:'UNKNOWN';
- await saveCheck(env,claimed[0],'capture',reason).catch(()=>{});
- return json({id:o.id,status:'pending',method:'card',amountCents:1000,warning:cardMessages[reason]+' Não repita o pagamento.'});
- }
+ const view=directTestView(current,result);
+ if(current.status==='pending'&&result.status==='PENDING'&&!result.deleted&&reason)
+   view.warning=cardMessages[reason]+' A fatura continua aberta. Não repita o pagamento.';
+ return json(view);
 }
 function previewCookie(token){return 'victor_checkout_preview='+token+'; Path=/api/checkout; Max-Age=600; HttpOnly; Secure; SameSite=Strict'}
 async function sha256hex(s){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('')}
@@ -540,7 +558,7 @@ await bindCheckoutPayment(env,o,p);return json(await checkoutResult(env,o,p,true
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
 }
 
-export default {async scheduled(event,env,ctx){ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-jCT6JEhgINy73o9B5s1ZWwweeAfI45Gm8bNDYl12XTk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','card-check-2');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async scheduled(event,env,ctx){ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-jCT6JEhgINy73o9B5s1ZWwweeAfI45Gm8bNDYl12XTk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','card-check-3');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
