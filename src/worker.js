@@ -8,13 +8,24 @@ const cookie=(value,maxAge)=>'victor_media='+value+'; Path=/api/content/file; Ma
 async function admin(token){if(!token||token.length>8192)return false;let r=await fetch(BASE+'/rest/v1/admin_users?select=user_id&limit=1',{headers:{apikey:KEY,Authorization:'Bearer '+token}});return r.ok&&(await r.json()).length===1}
 async function query(token,path){let r=await fetch(BASE+'/rest/v1/'+path,{headers:{apikey:KEY,Authorization:'Bearer '+token}});if(!r.ok)throw Error('Database unavailable');return r.json()}
 
+// Workers with compatibility_date 2026-12-14 reject redirect "error" before sending.
+// Never forward credentials, card data or a payment POST to any redirect destination.
+async function asaasRequest(url,options){
+ const response=await fetch(url,{...options,redirect:'manual'});
+ if(response.status>=300&&response.status<400){
+   if(response.body)await response.body.cancel().catch(()=>{});
+   console.error('Asaas redirect blocked',response.status);
+   throw Error('Unexpected Asaas redirect');
+ }
+ return response;
+}
 const SANDBOX='https://api-sandbox.asaas.com/v3';
 const testPrefix='victor-sandbox-';
 const paymentId=/^pay_[A-Za-z0-9_-]{1,100}$/;
 const customerId=/^cus_[A-Za-z0-9_-]{1,100}$/;
 const sandboxKey=id=>'asaas-sandbox/'+id+'.json';
 function sandboxReady(env){return !!(env.ASAAS_SANDBOX_API_KEY&&env.ASAAS_SANDBOX_WEBHOOK_TOKEN&&env.COURSE_MEDIA)}
-async function asaasSandbox(env,path,opts={}){let r=await fetch(SANDBOX+path,{...opts,headers:{'access_token':env.ASAAS_SANDBOX_API_KEY,'Content-Type':'application/json','Accept':'application/json','User-Agent':'VictorCursos/1.0'}});let b;try{b=await r.json()}catch{b={}}if(!r.ok){let e=Error('Asaas Sandbox respondeu HTTP '+r.status+'. Confira a chave, as permissões ou os dados de teste.');e.safe=true;throw e}return b}
+async function asaasSandbox(env,path,opts={}){let r=await asaasRequest(SANDBOX+path,{...opts,headers:{'access_token':env.ASAAS_SANDBOX_API_KEY,'Content-Type':'application/json','Accept':'application/json','User-Agent':'VictorCursos/1.0'}});let b;try{b=await r.json()}catch{b={}}if(!r.ok){let e=Error('Asaas Sandbox respondeu HTTP '+r.status+'. Confira a chave, as permissões ou os dados de teste.');e.safe=true;throw e}return b}
 async function readSandbox(env,id){if(!uuid.test(id)||!env.COURSE_MEDIA)return null;let f=await env.COURSE_MEDIA.get(sandboxKey(id));return f?f.json():null}
 async function writeSandbox(env,id,rec){await env.COURSE_MEDIA.put(sandboxKey(id),JSON.stringify(rec),{httpMetadata:{contentType:'application/json'}})}
 async function tokenMatches(a,b){if(!a||!b||a.length>1024||b.length>1024)return false;let [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));let xa=new Uint8Array(x),ya=new Uint8Array(y),d=0;for(let i=0;i<xa.length;i++)d|=xa[i]^ya[i];return d===0}
@@ -25,7 +36,7 @@ function sandboxPublic(rec,p,extra={}){return {id:rec.id,providerId:rec.provider
 const PRODUCTION='https://api.asaas.com/v3', productionPrefix='victor-order-';
 function serverKeyHeaders(env){let k=String(env.SUPABASE_SERVER_KEY||'').trim();if(!k)return null;let headers={'Content-Type':'application/json','Accept':'application/json','User-Agent':'VictorCursosBackend/1.0'};if(/^sb_secret_[A-Za-z0-9_-]+$/.test(k))return {...headers,apikey:k};if(/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k))return {...headers,apikey:k,Authorization:'Bearer '+k};return null}
 async function serverDb(env,path,opts={}){let headers=serverKeyHeaders(env);if(!headers)throw Error('Server key missing');let r=await fetch(BASE+'/rest/v1/'+path,{...opts,headers:{...headers,...opts.headers}});if(!r.ok){let e=Error('Database request failed');e.httpStatus=r.status;throw e}let t=await r.text();return t?JSON.parse(t):null}
-async function productionPayment(env,id){let r=await fetch(PRODUCTION+'/payments/'+encodeURIComponent(id),{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok)throw Error('Asaas payment query failed');return r.json()}
+async function productionPayment(env,id){let r=await asaasRequest(PRODUCTION+'/payments/'+encodeURIComponent(id),{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok)throw Error('Asaas payment query failed');return r.json()}
 function cents(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))?Math.round(v*100):null}
 const productionEvents=new Set(['PAYMENT_CREDIT_CARD_CAPTURE_REFUSED','PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_REFUNDED','PAYMENT_CHARGEBACK_REQUESTED','PAYMENT_CHARGEBACK_DISPUTE']);
 async function productionWebhook(req,env,ctx){
@@ -52,6 +63,7 @@ if(b.event==='PAYMENT_CREDIT_CARD_CAPTURE_REFUSED'&&p.status==='PENDING'){
    await saveCheck(env,current,'refusal','REFUSED');
  return json({ok:true});
 }
+if(p.deleted&&verifiedCheckoutStatus(p)==='paid')return json({ok:true,ignored:true});
 let status=verifiedCheckoutStatus(p);
 if(!status)return json({ok:true,waiting:true});
 let fee=status==='paid'?amount-cents(p.netValue):o.fee_cents;
@@ -64,7 +76,7 @@ return json({ok:true,result})
 
 
 const liveTestId='e1a00000-0000-4000-8000-000000000003';
-async function liveAsaas(env,path,opts={}){let r=await fetch(PRODUCTION+path,{...opts,headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok){let detail='';try{let b=await r.json();detail=(Array.isArray(b.errors)?b.errors:[]).slice(0,3).map(x=>String(x.description||x.code||'').replace(/(?:\$aact_|sb_secret_|sb_publishable_)[^\s,;]+/gi,'[oculto]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[e-mail oculto]').replace(/\b\d[\d.\-/ ]{8,}\d\b/g,'[número oculto]').slice(0,350)).filter(Boolean).join(' | ')}catch{}let e=Error('Asaas HTTP '+r.status+' — '+(opts.method||'GET')+' '+(path.startsWith('/customers')?'/customers':'/payments')+(detail?': '+detail:'. Consulte os Logs de Requisições na Asaas.'));e.safe=true;e.httpStatus=r.status;throw e}return r.json()}
+async function liveAsaas(env,path,opts={}){let r=await asaasRequest(PRODUCTION+path,{...opts,headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'}});if(!r.ok){let detail='';try{let b=await r.json();detail=(Array.isArray(b.errors)?b.errors:[]).slice(0,3).map(x=>String(x.description||x.code||'').replace(/(?:\$aact_|sb_secret_|sb_publishable_)[^\s,;]+/gi,'[oculto]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[e-mail oculto]').replace(/\b\d[\d.\-/ ]{8,}\d\b/g,'[número oculto]').slice(0,350)).filter(Boolean).join(' | ')}catch{}let e=Error('Asaas HTTP '+r.status+' — '+(opts.method||'GET')+' '+(path.startsWith('/customers')?'/customers':'/payments')+(detail?': '+detail:'. Consulte os Logs de Requisições na Asaas.'));e.safe=true;e.httpStatus=r.status;throw e}return r.json()}
 function validCpf(v){if(!/^\d{11}$/.test(v)||/^(\d)\1{10}$/.test(v))return false;for(let n of [9,10]){let sum=0;for(let i=0;i<n;i++)sum+=Number(v[i])*(n+1-i);if(((sum*10)%11)%10!==Number(v[n]))return false}return true}
 async function testOrder(env){let rows=await serverDb(env,'orders?select=id,provider_id,amount_cents,status,fee_cents,paid_at,test_create_attempted_at&id=eq.'+liveTestId+'&limit=1');return rows?.[0]||null}
 function matchesLiveTest(p,amount=1000){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+liveTestId&&p.billingType==='PIX'&&cents(p.value)===amount}
@@ -176,7 +188,7 @@ let configured=!!env.ASAAS_API_KEY;
 let webhookConfigured=!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32,serverConfigured=!!serverKeyHeaders(env),serverConnected=false,serverError='';if(serverConfigured){try{let rows=await serverDb(env,'payment_events?select=id&limit=1');if(!Array.isArray(rows))throw Error('Invalid response');serverConnected=true}catch(e){serverError=e.httpStatus===401?'Supabase HTTP 401: chave rejeitada. Confira se a chave secreta é deste projeto e está ativa.':e.httpStatus===403?'Supabase HTTP 403: chave sem permissão de servidor. Use uma Secret key, não Publishable.':e.httpStatus===404?'Supabase HTTP 404: tabela de pagamentos não disponível pela API.':e.httpStatus?'Supabase HTTP '+e.httpStatus+': falha na consulta.':'Falha na comunicação do servidor com Supabase.'}}else{serverError=env.SUPABASE_SERVER_KEY?'Formato da chave inválido. Use uma chave sb_secret_ ou service_role válida.':'Secret SUPABASE_SERVER_KEY não encontrado no Worker.'}
 if(!configured)return json({environment:'production',configured:false,connected:false,webhookConfigured,serverConfigured,serverConnected,serverError});
 if(env.ASAAS_API_KEY.startsWith('$aact_hmlg_'))return json({environment:'production',configured:true,connected:false,error:'A chave informada pertence ao Sandbox.'});
-let r=await fetch('https://api.asaas.com/v3/payments?limit=1',{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});
+let r=await asaasRequest('https://api.asaas.com/v3/payments?limit=1',{headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','User-Agent':'VictorCursos/1.0'}});
 if(r.body)await r.body.cancel();
 return json({environment:'production',configured:true,connected:r.ok,webhookConfigured,serverConfigured,serverConnected,serverError,...(!r.ok?{error:'Asaas retornou HTTP '+r.status+'. Verifique a chave e as permissões.'}:{})});
 }catch{return json({error:'Não foi possível consultar a conexão de produção.'},502)}
@@ -388,7 +400,9 @@ async function checkPendingCard(env){
  await saveCheck(env,o,'lookup',state);
 }
 async function directCardPayment(env,path,payment,card){
- let r=await fetch(PRODUCTION+path,{method:'POST',redirect:'error',headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'},body:JSON.stringify({...payment,...card})});
+ let r;try{r=await asaasRequest(PRODUCTION+path,{method:'POST',headers:{access_token:env.ASAAS_API_KEY,Accept:'application/json','Content-Type':'application/json','User-Agent':'VictorCursos/1.0'},body:JSON.stringify({...payment,...card})})}catch{
+ console.error('Card gateway transport failed');throw Error('Card gateway unavailable')
+}
  if(!r.ok){
  let e=Error('Card authorization not completed');e.httpStatus=r.status;
  e.category=({401:'FORBIDDEN',403:'FORBIDDEN',404:'NOT_FOUND',429:'RATE_LIMIT'})[r.status]||'UNKNOWN';
@@ -396,9 +410,10 @@ async function directCardPayment(env,path,payment,card){
    let code;try{code=(await r.json())?.errors?.[0]?.code}catch{}
    e.category=code==='invalid_creditCard'?'INVALID_CARD':code==='invalid_creditCardHolderInfo'?'INVALID_HOLDER':'INVALID_REQUEST';
  }else if(r.body)await r.body.cancel().catch(()=>{});
+ console.error('Card gateway response',r.status,e.category);
  throw e
 }
- let p=await r.json();
+ let p=await r.json().catch(()=>{console.error('Card gateway invalid JSON');throw Error('Invalid gateway response')});
  return {id:p.id,customer:p.customer,externalReference:p.externalReference,billingType:p.billingType,value:p.value,netValue:p.netValue,status:p.status,deleted:p.deleted};
 }
 function checkoutAdminToken(req){return req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1]}
@@ -461,7 +476,7 @@ async function directTestPayment(req,env,ctx,b){
  try{
    result=await directCardPayment(env,'/payments/'+encodeURIComponent(o.provider_id)+'/payWithCreditCard',{},
      {creditCard:card.creditCard,creditCardHolderInfo:card.creditCardHolderInfo});
-   if(!matchesControlledCard(result,o))throw Error('Unexpected card status');
+   if(!matchesControlledCard(result,o)){console.error('Card invoice mismatch');throw Error('Unexpected card status')}
  }catch(e){
    result=null;
    reason=Object.hasOwn(cardMessages,e.category)?e.category:'UNKNOWN';
@@ -498,7 +513,7 @@ function verifiedCheckoutStatus(p){if(p.status==='REFUNDED')return 'refunded';if
 async function checkoutResult(env,o,p,withDetails,ctx){
 if(!p)return {id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method,warning:o.status==='pending'?'Pedido reservado. Aguarde a confirmação da criação; não gere outra cobrança.':null};
 if(!matchesCheckoutPayment(p,o))throw Error('Checkout payment mismatch');
-let target=verifiedCheckoutStatus(p);if(target&&o.status!==target&&!['refunded','chargeback'].includes(o.status)){let fee=target==='paid'?o.amount_cents-cents(p.netValue):o.fee_cents;if(target!=='paid'||cents(p.netValue)!==null&&Number.isInteger(fee)&&fee>=0&&fee<=o.amount_cents){
+let target=verifiedCheckoutStatus(p);if(p.deleted&&target==='paid')target=null;if(target&&o.status!==target&&!['refunded','chargeback'].includes(o.status)){let fee=target==='paid'?o.amount_cents-cents(p.netValue):o.fee_cents;if(target!=='paid'||cents(p.netValue)!==null&&Number.isInteger(fee)&&fee>=0&&fee<=o.amount_cents){
 await serverDb(env,'rpc/apply_verified_payment',{method:'POST',body:JSON.stringify({p_event:'checkout-poll-'+p.id+'-'+target,p_order:o.id,p_provider_id:p.id,p_amount_cents:o.amount_cents,p_status:target,p_fee_cents:fee,p_paid_at:o.paid_at||new Date().toISOString()})});
 let actual=(await serverDb(env,'orders?select=status&id=eq.'+o.id+'&limit=1'))?.[0];if(actual)o.status=actual.status;if(o.status==='paid'&&ctx&&accessMailEnabled(env))ctx.waitUntil(processAccessEmails(env,o.id,1).catch(()=>{}));
 }}
@@ -564,7 +579,10 @@ await bindCheckoutPayment(env,o,p);return json(await checkoutResult(env,o,p,true
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
 }
 
-export default {async scheduled(event,env,ctx){ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-jCT6JEhgINy73o9B5s1ZWwweeAfI45Gm8bNDYl12XTk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','card-check-5');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async scheduled(event,env,ctx){ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-jCT6JEhgINy73o9B5s1ZWwweeAfI45Gm8bNDYl12XTk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','transport-check-6');if(path==='/checkout/homologacao-cartao-interna-e1a'){
+ const test=redirect=>{try{return new Request('https://example.invalid/',{method:'POST',redirect}).redirect}catch(e){return e.name==='TypeError'?'TypeError':'unsupported'}};
+ headers.set('X-Transport-Check',test('error')+' / '+test('manual'));
+}headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
