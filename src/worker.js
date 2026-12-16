@@ -308,6 +308,47 @@ if(!r.ok)return null;
 let u=await r.json();return uuid.test(u?.id||'')&&u.email_confirmed_at?u.id:null;
 }
 function studentCookie(value,maxAge){return 'victor_student_media='+value+'; Path=/api/student/file; Max-Age='+maxAge+'; HttpOnly; Secure; SameSite=Strict'}
+async function privatePhoto(req,bucket,key){
+ const headers={'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"};
+ if(!bucket)return json({error:'Imagens indisponíveis.'},503);
+ if(req.method==='GET'){
+  const obj=await bucket.get(key);
+  return obj?new Response(obj.body,{headers}):new Response(null,{status:404});
+ }
+ if(req.headers.get('Origin')!==new URL(req.url).origin)return json({error:'Origem inválida.'},403);
+ if(req.method==='DELETE'){await bucket.delete(key);return json({ok:true})}
+ const n=Number(req.headers.get('content-length'));
+ if(req.method!=='PUT'||req.headers.get('content-type')!=='image/jpeg'||!Number.isInteger(n)||n<10||n>900000)return json({error:'Envie uma imagem JPEG de até 900 KB.'},400);
+ const data=new Uint8Array(await req.arrayBuffer());
+ if(data.length!==n||data[0]!==255||data[1]!==216||data[2]!==255||data.at(-2)!==255||data.at(-1)!==217)return json({error:'Imagem inválida.'},400);
+ await bucket.put(key,data,{httpMetadata:{contentType:'image/jpeg'}});
+ return json({ok:true})
+}
+async function adminArt(req,url,env,token){
+ const id=url.searchParams.get('course'),item=url.searchParams.get('item'),kind=url.searchParams.get('kind');
+ if(!uuid.test(id||'')||!uuid.test(item||'')||!['banner','module','lesson'].includes(kind))return json({error:'Seleção inválida.'},400);
+ const path=kind==='banner'?'products?select=id&id=eq.'+id:
+  kind==='module'?'course_modules?select=id&id=eq.'+item+'&product_id=eq.'+id:
+  'course_lessons?select=id,course_modules!inner(product_id)&id=eq.'+item+'&course_modules.product_id=eq.'+id;
+ if((kind==='banner'&&item!==id)||!(await query(token,path)).length)return json({error:'Conteúdo não encontrado.'},404);
+ return privatePhoto(req,env.COURSE_MEDIA,'art/'+id+'/'+kind+'-'+item+'.jpg')
+}
+async function attachArt(bucket,c){
+ if(!bucket?.list)return;
+ const prefix='art/'+c.id+'/',keys=new Set();
+ let cursor;
+ do{
+  const page=await bucket.list({prefix,cursor});
+  for(const obj of page.objects)keys.add(obj.key);
+  cursor=page.truncated?page.cursor:null;
+ }while(cursor);
+ function tag(row,kind){
+  const k=prefix+kind+'-'+row.id+'.jpg';
+  if(keys.has(k))row.art=k
+ }
+ tag(c,'banner');
+ for(const m of c.modules){tag(m,'module');for(const l of m.lessons)tag(l,'lesson')}
+}
 async function studentApi(req,env,url){
 let op=url.pathname.split('/').pop(),method=req.method;
 try{
@@ -315,6 +356,7 @@ if(op==='file-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':st
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
 if(op==='file'&&method==='GET'&&!token)token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_student_media=([^;]+)/)?.[1];
 let uid=await studentIdentity(token);if(!uid)return json({error:'Entre na sua conta para continuar.'},401);
+if(op==='avatar'&&['PUT','DELETE'].includes(method))return await privatePhoto(req,env.COURSE_MEDIA,'avatars/'+uid+'.jpg');
 if(op==='progress'&&method==='POST'){
  if(req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')?.split(';')[0]!=='application/json')return json({error:'Requisição inválida.'},403);
  if(Number(req.headers.get('Content-Length'))>1024)return json({error:'Requisição inválida.'},413);
@@ -331,6 +373,8 @@ if(op==='progress'&&method==='POST'){
 let catalog=await serverDb(env,'rpc/student_catalog',{method:'POST',body:JSON.stringify({p_uid:uid})});
 if(!catalog)return json({error:'Nenhuma conta de aluno vinculada a este e-mail.'},403);
 if(op==='catalog'&&method==='GET'){
+ if(env.COURSE_MEDIA?.head)catalog.avatar=!!(await env.COURSE_MEDIA.head('avatars/'+uid+'.jpg').catch(()=>null));
+ await Promise.allSettled(catalog.courses.map(c=>attachArt(env.COURSE_MEDIA,c)));
  const ids=catalog.courses.map(c=>c.id).filter(id=>uuid.test(id));
  if(ids.length){
    const list='&product_id=in.('+ids.join(',')+')';
@@ -356,6 +400,15 @@ if(op==='catalog'&&method==='GET'){
 
 if(op==='file'&&method==='GET'){
 let key=url.searchParams.get('key')||'';
+if(key==='avatar')return await privatePhoto(req,env.COURSE_MEDIA,'avatars/'+uid+'.jpg');
+if(key.startsWith('art/')){
+ const valid=catalog.courses.some(c=>{
+  const root='art/'+c.id+'/';
+  return key===root+'banner-'+c.id+'.jpg'||c.modules.some(m=>key===root+'module-'+m.id+'.jpg'||m.lessons.some(l=>key===root+'lesson-'+l.id+'.jpg'))
+ });
+ if(!valid)return json({error:'Imagem não liberada.'},403);
+ return await privatePhoto(req,env.COURSE_MEDIA,key)
+}
 if(!objectKey.test(key)||!catalog.courses.some(p=>p.modules.some(m=>m.lessons.some(l=>l.video_key===key||l.materials.some(t=>t.key===key)))))return json({error:'Conteúdo não liberado.'},403);
 if(!env.COURSE_MEDIA)return json({error:'Arquivo indisponível.'},503);
 let obj=await env.COURSE_MEDIA.head(key);if(!obj)return json({error:'Arquivo não encontrado.'},404);
@@ -742,6 +795,7 @@ if(op==='file'&&method==='GET'&&!token)token=req.headers.get('Cookie')?.match(/(
 if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
 if(!env.COURSE_MEDIA)return json({error:'Armazenamento ainda não conectado.'},503);
 if(op==='status'&&method==='GET'){await env.COURSE_MEDIA.list({limit:1});return json({ok:true})}
+if(op==='art')return await adminArt(req,url,env,token);
 if(op==='preview-session'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie(token,1800)});
 if(op==='init'&&method==='POST'){
 let b=await req.json(),type=b.type,limit=type==='mp4'?512*1024*1024:25*1024*1024;if(!uuid.test(b.productId)||!['mp4','pdf'].includes(type)||!Number.isSafeInteger(b.size)||b.size<1||b.size>limit)return json({error:'Arquivo ou tamanho inválido.'},400);

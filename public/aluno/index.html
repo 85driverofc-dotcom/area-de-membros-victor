@@ -148,13 +148,59 @@ article .btnrow{gap:10px}
  .line{padding:14px}
 }
 @media(max-width:360px){.bar,main{padding-inline:11px}.hero{padding:13px}.tile{gap:8px}.hero .meta{font-size:11px}.tile .caption strong{font-size:15px}}
+.bar{height:62px}.brand{font-size:21px}main{padding-top:20px}h1{font-size:28px}
+#pane>h1+p{margin-top:4px;font-size:15px}
+.hero{overflow:hidden;min-height:0;margin:16px 0 24px;padding:24px 30px;background:radial-gradient(ellipse at 77% 84%,#244727,transparent 59%),linear-gradient(110deg,#101d28,#071019)}
+.hero .title{font-size:clamp(27px,3vw,39px);margin:9px 0 10px;line-height:1.1}
+.hero .meta,.hero .tag{font-size:13px}
+.hero .btnrow{margin:18px 0 0;gap:15px}.hero .cta{min-height:44px;font-size:16px;padding:10px 20px}
+.hero .progress{width:min(460px,54%);margin:18px 0 0;gap:7px;border:none;padding:0}
+.progress strong,.progress .green,.progress .row{font-size:14px}
+.progress .track{height:6px}
+.hero .art,.banner{position:absolute;right:0;top:0;bottom:0;height:100%;width:50%;z-index:-1;mask-image:linear-gradient(to right,transparent,#000 44%)}
+.hero .art{background:repeating-radial-gradient(circle at 58% 52%,transparent 0 32px,#b4fd7720 33px,transparent 34px),radial-gradient(circle at 58% 52%,#56f89822,transparent 54%)}
+.hero .art svg{left:25%;bottom:13%;width:65%;height:74%;transform:rotate(-10deg)}
+.banner,.art img,.lesson img,.account img{object-fit:cover}
+.banner{width:58%;mask-image:linear-gradient(to right,transparent,#000 48%)}
+.art img,.account img{position:absolute;inset:0;width:100%;height:100%}
+.account{position:relative;overflow:hidden}
+#menu .link{min-height:38px;width:100%}
+#pane>h2{font-size:22px}.modules{grid-auto-columns:calc((100% - 54px)/4)}
+.tile .art{height:clamp(120px,11vw,158px)}.tile .caption{padding:14px 16px;gap:7px}
+.tile .caption strong{font-size:18px}.moduleNo{background:#07111fd9;border-radius:6px;top:10px;left:10px;padding:4px 8px;font-size:11px}
+.lesson img{width:64px;aspect-ratio:16/9;border-radius:6px}
+.lesson span{min-width:0}.lesson svg{flex:none}
+@media(min-width:761px){
+ .modules:has(.tile:only-child){grid-auto-columns:100%}
+ .tile:only-child{display:grid;grid-template-columns:168px 1fr 32px;align-items:center;padding:12px}
+ .tile:only-child .art{height:90px;border-radius:10px}
+ .tile:only-child .moduleNo{position:static;background:none;padding:0;color:var(--muted)}
+ .tile:only-child>svg{display:block}.tile:only-child .caption{max-width:500px}
+ .tile:only-child .caption strong{font-size:21px}
+ .modules:has(.tile:nth-child(2):last-child){grid-auto-columns:calc((100% - 18px)/2)}
+ .modules:has(.tile:nth-child(3):last-child){grid-auto-columns:calc((100% - 36px)/3)}
+}
+@media(min-width:761px) and (max-width:990px){.modules{grid-auto-columns:calc((100% - 36px)/3)}}
+@media(max-width:760px){
+ .bar{height:56px}.brand{font-size:17px}main{padding-top:18px}h1{font-size:25px}
+ .hero{padding:16px;margin:14px 0 20px}.hero .title{font-size:clamp(21px,5.8vw,28px)}
+ .hero .btnrow{gap:6px}.hero .progress{width:100%;margin-top:14px}
+ .hero .tag{font-size:10px}.hero .meta{font-size:11px}
+ .hero .art,.banner,.hero .portrait,.hero:has(.time) .portrait{top:0;bottom:auto;height:calc(100% - 130px);max-height:55vw}
+ .hero:has(.time) :is(.portrait,.banner,.art){height:calc(100% - 154px)}
+ .hero .portrait img{max-height:100%}
+ .tile .caption{padding:4px 0}.tile .caption strong{font-size:16px}
+ .moduleNo{padding:0;background:none}.tile .art,.tile.selected .art{height:100%}
+ .modules{grid-template-columns:minmax(0,1fr)}
+ .lesson img{width:50px}
+}
 </style>
 </head><body>
 <header><div class="bar">
 <button class="brand" id="brand" aria-label="Victor do Tráfego, início">VICTOR<span>.</span>&nbsp;DO TRÁFEGO</button>
 <nav id="nav" aria-label="Área do aluno" hidden></nav>
 <div class="profile" id="profile" hidden><button class="account" id="avatar" aria-label="Minha conta" aria-expanded="false" aria-controls="menu"></button>
-<div id="menu" class="panel" hidden><div id="username"></div><button id="logout" class="link">Sair da conta</button></div></div>
+<div id="menu" class="panel" hidden><div id="username"></div><button id="myprofile" class="link">Meu perfil</button><button id="logout" class="link">Sair da conta</button></div></div>
 </div></header><main>
 <section class="panel auth" id="auth"><h1>Área do aluno</h1><p>Entre com o e-mail utilizado na compra.</p><form id="login"><label>E-mail<input type="email" id="email" required autocomplete="email"></label><label>Senha<input type="password" id="password" required autocomplete="current-password"></label><button class="wide">Entrar</button></form><button id="forgot" class="link">Criar ou recuperar minha senha</button><p id="authMsg" class="msg" role="status"></p></section>
 <section class="panel auth" id="activate" hidden><h1>Crie sua senha</h1><p>Defina uma senha para acessar seu curso quando quiser.</p><form id="setPassword"><label>Nova senha<input type="password" id="newPassword" minlength="8" required autocomplete="new-password"></label><label>Confirme a senha<input type="password" id="confirmPassword" minlength="8" required autocomplete="new-password"></label><button class="wide">Salvar e acessar o curso</button></form><p id="activateMsg" class="msg" role="status"></p><button id="cancelActivation" class="link">Voltar ao login</button></section>
@@ -201,13 +247,14 @@ function normalize(c){
  return c;
 }
 function go(dest,p=selected){
- leave();view=dest;selected=p;seq++;
+ leave();pane.querySelector('.modules')?.cleanup?.();view=dest;selected=p;seq++;
  pane.replaceChildren();
  for(const b of $('nav').children){
   const current=b.dataset.tab===dest;
   b.classList.toggle('on',current);if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  }
  $('menu').hidden=true;window.scrollTo(0,0);
+ if(dest==='profile'){profilePage();return}
  if(!catalog.courses.length){pane.append(el('h1','Meus cursos'),el('p','Você ainda não tem nenhum curso com acesso ativo.'));return}
  if(dest==='home')home(p);
  if(dest==='courses')courses();
@@ -229,23 +276,74 @@ $('brand').onclick=()=>{if(catalog&&!$('app').hidden)go('home')};
 async function request(path,opts={}){
  if(!refreshing)refreshing=refresh().finally(()=>{refreshing=null});
  await refreshing;
- const r=await fetch('/api/student/'+path,{...opts,headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'}});
+ const r=await fetch('/api/student/'+path,{...opts,headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',...opts.headers}});
  const value=await r.json();if(!r.ok)throw Error(value.error||'Não foi possível consultar o curso.');return value
 }
 async function loadCatalog(){
  catalog=normalize(await request('catalog'));
- const names=(catalog.name?.trim()||'Aluno').split(/\s+/);
+ 
  $('username').textContent=catalog.name||'Aluno';
- $('avatar').textContent=(names[0][0]+(names.length>1?names.at(-1)[0]:'')).toUpperCase();
+ avatar();
  selected=catalog.courses.slice().sort((a,b)=>stamp(recent(lessons(b)))-stamp(recent(lessons(a)))||lessons(b).length-lessons(a).length)[0];
  show('app');go('home');
  if(catalog.syncAvailable===false)warn('Progresso temporariamente indisponível. Atualize a página para tentar de novo.')
+}
+async function resizePhoto(file,width){
+ if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10485760)throw Error('Escolha JPG, PNG ou WebP de até 10 MB.');
+ const img=await createImageBitmap(file).catch(()=>null);
+ if(!img)throw Error('Não foi possível ler a imagem.');
+ const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+ const ratio=Math.min(1,width/img.width,width/img.height);
+ canvas.width=Math.max(1,Math.round(img.width*ratio));canvas.height=Math.max(1,Math.round(img.height*ratio));
+ context.fillStyle='#0f1723';context.fillRect(0,0,canvas.width,canvas.height);
+ context.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+ for(const q of [.88,.75,.58]){
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',q));
+  if(blob&&blob.size<=900000)return blob
+ }
+ throw Error('Use uma imagem menor.')
+}
+function imageFor(key){
+ const img=el('img');img.alt='';img.loading='lazy';
+ img.onerror=()=>img.remove();
+ img.src='/api/student/file?key='+encodeURIComponent(key);return img
+}
+function avatar(){
+ const names=(catalog.name?.trim()||'Aluno').split(/\s+/);
+ $('avatar').textContent=(names[0][0]+(names.length>1?names.at(-1)[0]:'')).toUpperCase();
+ if(catalog.avatar)$('avatar').append(imageFor('avatar'))
+}
+$('myprofile').onclick=()=>go('profile');
+function profilePage(){
+ pane.append(el('h1','Meu perfil'));
+ const box=wrap('panel block',el('h2',catalog.name||'Aluno'));
+ const input=el('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.hidden=true;
+ const add=click(catalog.avatar?'Trocar foto':'Adicionar foto',()=>input.click());
+ const del=click('Remover foto',()=>upload(false));del.hidden=!catalog.avatar;
+ const status=el('p');status.setAttribute('role','status');
+ async function upload(file){
+  const ticket=seq;
+  add.disabled=del.disabled=true;
+  try{
+   const blob=file?await resizePhoto(file,320):null;
+   if(ticket!==seq)return;
+   await request('avatar',{method:file?'PUT':'DELETE',body:blob,headers:{'Content-Type':'image/jpeg'}});
+   if(ticket!==seq)return;
+   catalog.avatar=!!file;avatar();del.hidden=!file;add.textContent=file?'Trocar foto':'Adicionar foto';status.textContent='Perfil atualizado.'
+  }catch(e){status.textContent=e.message}
+  finally{input.value='';add.disabled=del.disabled=false}
+ }
+ input.onchange=()=>{if(input.files[0])upload(input.files[0])};
+ box.append(input,wrap('btnrow',add,del),status);pane.append(box,el('h2','Aulas recentes','block'));
+ const recentLessons=catalog.courses.flatMap(p=>lessons(p).filter(stamp).map(l=>({p,l}))).sort((a,b)=>stamp(b.l)-stamp(a.l)).slice(0,8);
+ for(const {p,l} of recentLessons)pane.append(click(p.name+' · '+l.title+' — '+(l.progress.completed?'Concluída':time(l.progress.seconds)),()=>openLesson(p,l),'line','play'));
+ if(!recentLessons.length)pane.append(el('p','Suas últimas aulas aparecerão aqui.'))
 }
 function courses(){
  pane.append(el('h1','Meus cursos'));const grid=wrap('grid');
  for(const p of catalog.courses){
   const a=lessons(p),b=click('',()=>go('home',p),'course');
-  if(cover(p))b.append(picture(p));
+  if(p.art)b.append(imageFor(p.art));else if(cover(p))b.append(picture(p));else b.append(art(catalog.courses.indexOf(p)+2000));
   b.append(wrap('caption',el('strong',p.name),el('small',a.length?count(a)+' de '+a.length+' aulas concluídas':'Conteúdo em preparação'),track(percent(a)),el('span','Abrir curso ›','green')));grid.append(b)
  }
  pane.append(grid)
@@ -274,7 +372,9 @@ function home(p){
  const name=(catalog.name?.trim()||'Aluno').split(/\s+/)[0].toLocaleLowerCase('pt-BR');
  pane.append(el('h1','Olá, '+name.charAt(0).toUpperCase()+name.slice(1)+'!'),el('p',!l?'Seu curso está em preparação.':done===a.length?'Curso concluído! Você pode rever as aulas quando quiser.':last?'Continue de onde parou.':'Vamos começar sua primeira aula?'));
  const hero=wrap('hero');
- if(cover(p))hero.append(wrap('portrait '+(p.id===brandCourse?'producer':'normal'),picture(p)));
+ if(p.art){const banner=imageFor(p.art);banner.className='banner';hero.append(banner)}
+ else if(cover(p))hero.append(wrap('portrait '+(p.id===brandCourse?'producer':'normal'),picture(p)));
+ if(!p.art&&!cover(p))hero.append(art(1001));
  hero.append(el('div',p.id===brandCourse?'Tráfego Pago Descomplicado':p.name,'tag'));pane.append(hero);
  if(!l){
   hero.append(el('h2','Aulas em preparação','title'),el('p','Assim que as aulas forem liberadas, você poderá começar por aqui.'),wrap('btnrow',click('Suporte',()=>go('help'),'secondary','help')));return
@@ -285,7 +385,7 @@ function home(p){
  const actions=wrap('btnrow',click(title,()=>openLesson(p,l),'cta','play'));
  if(l.progress?.duration&&!l.progress.completed)actions.append(wrap('row time',ico('clock',18),time(l.progress.seconds)+' / '+time(l.progress.duration)));
  hero.append(actions);
- pane.append(wrap('progress',wrap('row',el('strong','Progresso do curso'),wrap('row',el('span',done+' de '+a.length+(a.length===1?' aula':' aulas')),el('span',pct+'%','green'))),track(pct)));
+ hero.append(wrap('progress',wrap('row',el('strong','Progresso do curso'),wrap('row',el('span',done+' de '+a.length+(a.length===1?' aula':' aulas')),el('span',pct+'%','green'))),track(pct)));
  const tools=wrap('tools'),grid=wrap('modules');
  pane.append(wrap('row',el('h2','Módulos do curso'),tools),grid);
  for(let i=0;i<p.modules.length;i++){
@@ -294,19 +394,24 @@ function home(p){
   const status=wrap('status'+(full?' done':''),ico(full?'tick':'circle',18),full?'Concluído':num?num+' de '+items.length+' aulas':items.length+(items.length===1?' aula':' aulas'));
   const caption=wrap('caption',el('small','MÓDULO '+pad(i+1),'moduleNo'),el('strong',mod.title),status);
   if(num&&!full)caption.append(track(percent(items)));
-  b.append(art(i),caption,ico('right'));grid.append(b)
+  const visual=art(i);
+  if(mod.art)visual.append(imageFor(mod.art));
+  b.append(visual,caption,ico('right'));grid.append(b)
  }
  if(p.modules.length>3){
   const move=dir=>grid.scrollBy({left:dir*(grid.firstChild.offsetWidth+18),behavior:'smooth'});
   const prev=click('',()=>move(-1),'round','left'),next=click('',()=>move(1),'round','right');
   prev.setAttribute('aria-label','Módulo anterior');next.setAttribute('aria-label','Mais módulos');tools.append(prev,next);
+  const resize=new ResizeObserver(()=>{tools.hidden=grid.scrollWidth<=grid.clientWidth+2;grid.onscroll()});
+  resize.observe(grid);grid.cleanup=()=>resize.disconnect();
   grid.onscroll=()=>{prev.disabled=grid.scrollLeft<2;next.disabled=grid.scrollLeft+grid.clientWidth>=grid.scrollWidth-2};grid.onscroll()
  }
 }
 function warn(t){$('sync').textContent=t;$('sync').hidden=!t}
 function remember(l,done=null,v=null){
+ if(v&&(!v.readyState||v.seeking)&&done===null)return;
  const old=l.progress||{seconds:0,duration:0,completed:false};
- const measured=v&&Number.isFinite(v.duration)&&v.duration>0&&v.readyState>0;
+ const measured=v&&!v.seeking&&Number.isFinite(v.duration)&&v.duration>0&&v.readyState>0;
  const duration=measured?Math.ceil(v.duration):old.duration;
  const seconds=measured?Math.min(duration,Math.floor(v.currentTime)):old.seconds;
  l.progress={seconds,duration,completed:done??old.completed,updated:new Date().toISOString()};
@@ -378,7 +483,7 @@ async function openLesson(p,l){
   const c=normalize(await request('catalog'));
   if(ticket!==seq)return;
   const latest=c.courses.find(x=>x.id===p.id),current=latest&&lessons(latest).find(x=>x.id===l.id);
-  if(!current){catalog=c;selected=c.courses[0];go('home');warn('Esta aula não está disponível.');return}
+  if(!current){catalog=c;selected=latest||c.courses[0];go('home');warn('Esta aula não está disponível.');return}
   if(c.syncAvailable===false)warn('Você pode assistir, mas o progresso está indisponível. Atualize a página para tentar de novo.');
   catalog=c;selected=p=latest;l=current;
   const a=lessons(p),next=a[a.indexOf(l)+1],mod=p.modules.find(m=>m.lessons.includes(l));
@@ -395,6 +500,7 @@ async function openLesson(p,l){
   }
   if(l.video_key){
    const v=el('video');player.video=v;
+   if(l.art)v.poster='/api/student/file?key='+encodeURIComponent(l.art);
    v.controls=true;v.playsInline=true;v.preload='metadata';
    const resume=l.progress?.seconds||0;
    let ready=false,last=0;
@@ -408,11 +514,17 @@ async function openLesson(p,l){
    v.ontimeupdate=()=>{if(!v.paused&&Date.now()-last>=12000)sync()};
    v.onended=()=>{if(playing===player){remember(l,true,v);update()}};
    v.onerror=()=>{if(playing===player)warn('Vídeo indisponível. Tente reabrir a aula ou fale com o suporte.')};
-   v.src='/api/student/file?key='+encodeURIComponent(l.video_key);article.append(v)
+   v.src='/api/student/file?key='+encodeURIComponent(l.video_key);article.append(v);
+   const speed=el('select');speed.setAttribute('aria-label','Velocidade de reprodução');
+   for(const rate of [.75,1,1.25,1.5,1.75,2])speed.add(new Option(rate+'×',rate,false,rate===1));
+   speed.onchange=()=>v.playbackRate=Number(speed.value);
+   v.onratechange=()=>speed.value=String(v.playbackRate);
+   article.append(wrap('row',el('span','Velocidade da aula'),speed))
   }
   if(l.body)article.append(el('div',l.body,'body'));
   for(const t of l.materials)article.append(fileLink(t));
   mark=click('',()=>{remember(l,!l.progress.completed,player.video);update()});
+  mark.disabled=c.syncAvailable===false;
   const actions=wrap('btnrow',mark,click(next?'Próxima aula':'Voltar ao curso',()=>next?openLesson(p,next):go('home'),'cta','right'));
   article.append(actions);
   for(const m of p.modules){
@@ -420,6 +532,7 @@ async function openLesson(p,l){
    section.append(el('summary',pad(p.modules.indexOf(m)+1)+' · '+m.title));
    for(const item of m.lessons){
     const b=click(item.title,()=>openLesson(p,item),'lesson'+(item===l?' current':''),item.progress?.completed?'tick':'circle');
+    if(item.art)b.firstChild.after(imageFor(item.art));
     if(item===l){activeButton=b;b.setAttribute('aria-current','step')}section.append(b)
    }
    side.append(section)
@@ -428,12 +541,14 @@ async function openLesson(p,l){
  }catch(e){if(ticket===seq)pane.replaceChildren(back,el('p',e.message),click('Tentar de novo',()=>openLesson(p,l),'secondary block'))}
 }
 async function logout(){
- seq++;leave();show('auth');pane.replaceChildren();warn('');
+ seq++;leave();pane.querySelector('.modules')?.cleanup?.();show('auth');pane.replaceChildren();warn('');
+ $('login').querySelector('button').disabled=true;
  const closing=session;await queue;
  session=null;catalog=null;selected=null;
  sessionStorage.removeItem('victor_student_session');$('login').reset();$('setPassword').reset();
  if(closing?.access_token)try{await auth('logout',{},closing.access_token)}catch{}
  try{await fetch('/api/student/file-clear',{method:'POST'})}catch{}
+ $('login').querySelector('button').disabled=false;
 }
 $('logout').onclick=logout;$('cancelActivation').onclick=logout;
 $('login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;$('authMsg').textContent='Entrando…';try{save(await auth('token?grant_type=password',{email:$('email').value.trim(),password:$('password').value}));await loadCatalog();$('authMsg').textContent=''}catch(err){$('authMsg').textContent=err.message}finally{b.disabled=false}};

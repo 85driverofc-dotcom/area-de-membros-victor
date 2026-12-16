@@ -169,7 +169,7 @@ function contentStatus(p){return '<span class="productstatus '+(p?'active':'')+'
 function orderButtons(kind,id,parent,i,n){return '<span class="sortbuttons"><button data-move="'+kind+'" data-id="'+id+'" data-parent="'+parent+'" data-dir="-1" aria-label="Mover para cima" '+(i===0?'disabled':'')+'>↑</button><button data-move="'+kind+'" data-id="'+id+'" data-parent="'+parent+'" data-dir="1" aria-label="Mover para baixo" '+(i===n-1?'disabled':'')+'>↓</button></span>'}
 function renderCourse(c){let products=data.products.filter(p=>p.kind==='curso'||p.kind==='combo'||p.kind==='apostila');if(!products.length){c.innerHTML='<div class="card empty"><div class="emptyicon">◇</div><strong>Crie seu primeiro produto</strong><small>O conteúdo será vinculado a um produto.</small><button id="courseCreateProduct" class="primary">Novo produto</button></div>';$('courseCreateProduct').onclick=()=>openEditor('products');return}
 if(!products.some(p=>p.id===courseId)){courseId=products[0].id;lessonId=null}let p=currentCourse(),mods=modulesFor(courseId),all=mods.flatMap(m=>lessonsFor(m.id)),lesson=currentLesson();if(!lesson)lessonId=null;
-$('headActions').innerHTML='<button id="previewCourse">Prévia do aluno</button><button class="primary" id="newModule">+ Novo módulo</button>';$('previewCourse').onclick=()=>openPreview(p);$('newModule').onclick=()=>editContent('course_modules',null,p.id);
+$('headActions').innerHTML='<button id="customize">Personalizar imagens</button><button id="previewCourse">Prévia do aluno</button><button class="primary" id="newModule">+ Novo módulo</button>';$('customize').onclick=()=>customize(p);$('previewCourse').onclick=()=>openPreview(p);$('newModule').onclick=()=>editContent('course_modules',null,p.id);
 c.innerHTML='<div class="card coursehero">'+cover(p)+'<div class="grow"><small>Conteúdo do produto</small><h2>'+esc(p.name)+'</h2><div class="coursecounts"><span>'+mods.length+' módulos</span><span>'+all.length+' aulas</span><span>'+all.filter(l=>l.published&&mods.some(m=>m.id===l.module_id&&m.published)).length+' publicadas</span></div></div><select id="courseSelect" aria-label="Selecionar produto">'+products.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></div><div class="coursegrid"><div class="stack"><div class="coursehead"><h2>Estrutura do conteúdo</h2><small>Arraste pelo ícone ou use as setas</small></div>'+(mods.length?mods.map((m,i)=>{let ls=lessonsFor(m.id);return '<article class="card modulecard" data-drop-kind="modules" data-drop-id="'+m.id+'" data-parent="'+p.id+'"><div class="modulehead"><span class="handle" draggable="true" data-drag-kind="modules" data-drag-id="'+m.id+'" data-parent="'+p.id+'" title="Arrastar módulo">⠿</span><div class="grow"><h2>'+esc(m.title)+'</h2><small>'+ls.length+' aulas</small></div>'+contentStatus(m.published)+orderButtons('modules',m.id,p.id,i,mods.length)+'<button data-module-edit="'+m.id+'">Editar</button></div>'+ls.map((l,j)=>'<div class="lessonrow '+(l.id===lessonId?'selected':'')+'" data-drop-kind="lessons" data-drop-id="'+l.id+'" data-parent="'+m.id+'"><span class="handle" draggable="true" data-drag-kind="lessons" data-drag-id="'+l.id+'" data-parent="'+m.id+'" title="Arrastar aula">⠿</span><button class="lessonopen" data-lesson="'+l.id+'"><strong>'+esc(l.title)+'</strong><small>'+(l.video_key?'Vídeo · ':'')+filesFor(l.id).length+' materiais · '+(l.release_days?'Após '+l.release_days+' dias':'Imediata')+'</small></button>'+contentStatus(l.published)+orderButtons('lessons',l.id,m.id,j,ls.length)+'</div>').join('')+'<div class="modfoot"><button data-new-lesson="'+m.id+'">+ Adicionar aula</button></div></article>'}).join(''):'<div class="card empty"><div class="emptyicon">◇</div><strong>Monte seu primeiro módulo</strong><small>Organize o curso em etapas e adicione as aulas.</small><button class="primary" id="firstModule">Criar módulo</button></div>')+'</div><div id="lessonPanel">'+(lesson?lessonPanel(lesson):'<div class="card empty"><div class="emptyicon">▷</div><strong>Selecione uma aula</strong><small>Edite o conteúdo, envie o vídeo e adicione materiais complementares.</small></div>')+'</div></div>';
 $('courseSelect').value=courseId;$('courseSelect').onchange=e=>{courseId=e.target.value;lessonId=null;notify('');render()};if($('firstModule'))$('firstModule').onclick=()=>editContent('course_modules',null,p.id);
 c.querySelectorAll('[data-module-edit]').forEach(b=>b.onclick=()=>editContent('course_modules',mods.find(m=>m.id===b.dataset.moduleEdit),p.id));c.querySelectorAll('[data-new-lesson]').forEach(b=>b.onclick=()=>editContent('course_lessons',null,b.dataset.newLesson));c.querySelectorAll('[data-lesson]').forEach(b=>b.onclick=()=>{lessonId=b.dataset.lesson;notify('');render()});c.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>moveContent(b.dataset.move,b.dataset.parent,b.dataset.id,Number(b.dataset.dir)));
@@ -186,6 +186,70 @@ function lessonPanel(l){let m=data.modules.find(m=>m.id===l.module_id),files=fil
 async function media(op,opts={},params={}){let url='/api/content/'+op+'?'+new URLSearchParams(params),res=await fetch(url,{...opts,headers:{Authorization:'Bearer '+token,...(opts.headers||{})}});if(!res.ok){let b;try{b=await res.json()}catch{}throw Error(b?.error||'Armazenamento indisponível. Confira a integração R2.')}return res.json()}
 function mediaJson(op,body,params){return media(op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},params)}
 function mediaMessage(msg,error=false){let e=$('mediaStatus');if(e){e.textContent=msg;e.className='status'+(error?' error':'')}}
+async function resizePhoto(file,width){
+ if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10485760)throw Error('Escolha JPG, PNG ou WebP de até 10 MB.');
+ const img=await createImageBitmap(file).catch(()=>null);
+ if(!img)throw Error('Não foi possível ler a imagem.');
+ const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+ const ratio=Math.min(1,width/img.width,width/img.height);
+ canvas.width=Math.max(1,Math.round(img.width*ratio));canvas.height=Math.max(1,Math.round(img.height*ratio));
+ context.fillStyle='#0f1723';context.fillRect(0,0,canvas.width,canvas.height);
+ context.drawImage(img,0,0,canvas.width,canvas.height);img.close();
+ for(const q of [.88,.75,.58]){
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',q));
+  if(blob&&blob.size<=900000)return blob
+ }
+ throw Error('Use uma imagem menor.')
+}
+function customize(p){
+ const dlg=document.createElement('dialog');
+ dlg.style.cssText='width:min(490px,94vw);padding:24px';
+ dlg.innerHTML='<h2>Personalizar imagens</h2><p></p><label>Onde usar a imagem<select style="width:100%;margin:8px 0 14px"></select></label><div style="background:#080d17;border-radius:14px;overflow:hidden;display:grid;place-items:center;height:180px"><img hidden alt="Prévia da imagem" style="width:100%;height:180px;object-fit:contain"><small>Sem imagem personalizada</small></div><p role="status"></p><input style="max-width:100%" type="file" accept="image/jpeg,image/png,image/webp"><p>JPG, PNG ou WebP de até 10 MB.</p><div style="display:flex;flex-wrap:wrap;gap:8px"><button>Fechar</button><button>Remover</button><button class="primary">Salvar imagem</button></div>';
+ const find=q=>dlg.querySelector(q),sel=find('select'),img=find('img'),input=find('input'),status=find('[role=status]'),[close,remove,save]=dlg.querySelectorAll('button');
+ find('p').textContent=p.name;
+ sel.add(new Option('Banner do curso','banner/'+p.id));
+ for(const m of modulesFor(p.id)){
+  sel.add(new Option('Capa · '+m.title,'module/'+m.id));
+  for(const l of lessonsFor(m.id))sel.add(new Option('Aula · '+m.title+' / '+l.title,'lesson/'+l.id))
+ }
+ let preview,pending,exists=false;
+ function display(blob){
+  if(preview)URL.revokeObjectURL(preview);
+  img.hidden=!blob;find('small').hidden=!!blob;
+  if(blob){preview=URL.createObjectURL(blob);img.src=preview}else img.removeAttribute('src')
+ }
+ async function change(action){
+  const [kind,item]=sel.value.split('/'),url='/api/content/art?'+new URLSearchParams({course:p.id,kind,item});
+  const headers={Authorization:'Bearer '+token};
+  const hint=kind==='banner'?'Use uma imagem horizontal com o assunto à direita.':'Formato recomendado 16 × 9.';
+  if(action==='DELETE'&&!confirm('Remover esta imagem personalizada?'))return;
+  sel.disabled=input.disabled=save.disabled=remove.disabled=close.disabled=true;
+  status.textContent='Aguarde…';
+  try{
+   if(action==='preview'){
+    pending=null;
+    pending=await resizePhoto(input.files[0],{banner:1600,module:800,lesson:480}[kind]);
+    display(pending);status.textContent='Confira a imagem antes de salvar.';return
+   }
+   if(action==='GET'){pending=null;exists=false;display(null);input.value=''}
+   if(action==='PUT')headers['Content-Type']='image/jpeg';
+   const r=await fetch(url,{method:action,headers,body:action==='PUT'?pending:undefined});
+   if(action==='GET'&&r.status===404){status.textContent=hint;return}
+   if(!r.ok)throw Error((await r.json().catch(()=>null))?.error||'Falha ao acessar a imagem.');
+   exists=action!=='DELETE';
+   if(action==='GET')display(await r.blob());
+   if(!exists)display(null);
+   pending=null;input.value='';
+   status.textContent=action==='GET'?hint:exists?'Imagem salva.':'Imagem removida.'
+  }catch(e){status.textContent=e.message}
+  finally{input.disabled=sel.disabled=close.disabled=false;remove.disabled=!exists;save.disabled=!pending}
+ }
+ close.onclick=()=>dlg.close();dlg.onclose=()=>{display(null);dlg.remove()};
+ dlg.oncancel=e=>{if(close.disabled)e.preventDefault()};
+ sel.onchange=()=>change('GET');input.onchange=()=>change(input.files.length?'preview':'GET');
+ save.onclick=()=>change('PUT');remove.onclick=()=>change('DELETE');
+ document.body.append(dlg);dlg.showModal();change('GET')
+}
 function wireLesson(l){$('editLesson').onclick=()=>editContent('course_lessons',l,l.module_id);$('previewLesson').onclick=()=>openPreview(currentCourse(),l.id);if($('playVideo'))$('playVideo').onclick=()=>openPreview(currentCourse(),l.id,true);if($('removeVideo'))$('removeVideo').onclick=()=>removeVideo(l);$('uploadVideo').onclick=()=>sendFile(l,'mp4');$('uploadMaterial').onclick=()=>sendFile(l,'pdf');$('lessonPanel').querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>downloadMaterial(filesFor(l.id).find(f=>f.id===b.dataset.download)));$('lessonPanel').querySelectorAll('[data-remove-material]').forEach(b=>b.onclick=()=>removeMaterial(filesFor(l.id).find(f=>f.id===b.dataset.removeMaterial)));let captured=l.id;media('status').then(()=>{mediaState=true;if(lessonId===captured&&page==='Área de membros')mediaMessage('Armazenamento privado conectado.')}).catch(e=>{mediaState=false;if(lessonId===captured&&page==='Área de membros')mediaMessage(e.message,true)})}
 async function uploadPrivate(file,type,productId,onProgress){let limit=(type==='mp4'?512:25)*1024*1024,extension=type==='mp4'?/\.mp4$/i:/\.pdf$/i;if(!file||!extension.test(file.name)||file.size<1||file.size>limit)throw Error(type==='mp4'?'Selecione um MP4 de até 512 MB.':'Selecione um PDF de até 25 MB.');let begin=await mediaJson('init',{type,productId,size:file.size}),params={key:begin.key,uploadId:begin.uploadId},parts=[];try{for(let start=0,i=1;start<file.size;start+=begin.chunkSize,i++){let end=Math.min(start+begin.chunkSize,file.size);parts.push(await media('part',{method:'PUT',body:file.slice(start,end)},{...params,number:i}));onProgress(Math.round(end/file.size*95))}let result=await mediaJson('complete',{parts},params);onProgress(100);return result.key}catch(e){try{await media('abort',{method:'DELETE'},params)}catch{}throw e}}
 async function cleanupKey(key){if(!key)return;try{await media('delete',{method:'DELETE'},{key})}catch{notify('Registro salvo, mas a limpeza do arquivo anterior não foi confirmada.',true)}}

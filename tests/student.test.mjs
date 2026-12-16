@@ -55,3 +55,25 @@ test('Catálogo separa aluno, curso e versão do vídeo',async t=>{
  media_key='previous';
  assert.equal((await read()).modules[0].lessons[0].progress,undefined);
 });
+test('Arte privada limitada às aulas e módulos liberados',async t=>{
+ const key='art/'+id+'/lesson-'+lesson+'.jpg';
+ mock(t,()=>Response.json({courses:[{id,modules:[{id,lessons:[{id:lesson}]}]}]}));
+ const env={SUPABASE_SERVER_KEY:'sb_secret_test',COURSE_MEDIA:{get:async k=>({body:k})}};
+ const get=k=>worker.fetch(new Request(host+'/api/student/file?key='+encodeURIComponent(k),{headers:{Cookie:'victor_student_media=test'}}),env,{});
+ assert.equal((await get('art/'+id+'/lesson-'+uid+'.jpg')).status,403);
+ assert.equal(await (await get(key)).text(),key);
+ assert.equal(await (await get('avatar')).text(),'avatars/'+uid+'.jpg');
+});
+test('Somente administrador envia capas e a origem é verificada',async t=>{
+ let admin=false,saved;
+ t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('admin_users')&&!admin?[]:[{id}]));
+ const env={COURSE_MEDIA:{put:async k=>{saved=k}}};
+ const put=(origin,kind='banner')=>worker.fetch(new Request(host+'/api/content/art?kind='+kind+'&course='+id+'&item='+id,{method:'PUT',headers:{Origin:origin,Authorization:'Bearer test','Content-Type':'image/jpeg','Content-Length':'10'},body:new Uint8Array([255,216,255,0,0,0,0,0,255,217])}),env,{});
+ assert.equal((await put(host)).status,401);
+ admin=true;
+ assert.equal((await put('https://example.org')).status,403);
+ assert.equal((await put(host,'invalid')).status,400);
+ assert.equal(saved,undefined);
+ assert.equal((await put(host)).status,200);
+ assert.equal(saved,'art/'+id+'/banner-'+id+'.jpg');
+});
