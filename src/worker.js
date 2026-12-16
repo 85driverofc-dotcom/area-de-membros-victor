@@ -257,22 +257,33 @@ const emailSender='Victor do Tráfego <acesso@victordotrafego.com.br>';
 function accessMailEnabled(env){return String(env.ACCESS_EMAIL_ENABLED||'').toLowerCase()!=='false'&&typeof env.RESEND_API_KEY==='string'&&/^re_[A-Za-z0-9_-]+$/.test(env.RESEND_API_KEY.trim())&&!!env.COURSE_MEDIA}
 function emailLinkError(code){let e=Error('Email request failed');e.code=code;return e}
 function escapeEmail(s){return s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-function accessEmailHtml(url){return '<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f0f2f5;font-family:Arial,sans-serif;color:#172033"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f0f2f5;padding:30px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;background:#fff;border-radius:16px"><tr><td style="padding:32px"><div style="font-size:18px;font-weight:800;color:#172033">VICTOR<span style="color:#4b8b25">.</span> DO TRÁFEGO</div><div style="height:1px;background:#e5e7eb;margin:22px 0"></div><h1 style="font-size:27px;line-height:1.2;margin:0 0 18px">Seu acesso foi liberado!</h1><p style="font-size:16px;line-height:1.6">Parabéns pela sua compra! Agora você já pode começar seus estudos.</p><p style="font-size:16px;line-height:1.6">Clique abaixo para definir sua senha e entrar na área do aluno.</p><a href="'+escapeEmail(url)+'" style="display:block;margin:24px 0;background:#a9ef72;color:#14220e;text-decoration:none;text-align:center;padding:16px;border-radius:8px;font-size:15px;font-weight:bold">ACESSAR MEU CURSO</a><p style="font-size:16px;line-height:1.6">Nos vemos nas aulas!<br><strong>Victor do Tráfego</strong></p><div style="height:1px;background:#e5e7eb;margin:24px 0 16px"></div><p style="color:#626d7c;font-size:12px;line-height:1.6">Este link é individual e temporário. Não o compartilhe. Se você não reconhece esta compra, ignore esta mensagem.</p></td></tr></table></td></tr></table></body></html>'}
+function accessEmailHtml(url,student,course){return '<!doctype html><html lang="pt-BR"><body style="margin:0;background:#f0f2f5;font-family:Arial,sans-serif;color:#172033"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f0f2f5;padding:30px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;background:#fff;border-radius:16px"><tr><td style="padding:32px"><div style="font-size:18px;font-weight:800;color:#172033">VICTOR<span style="color:#4b8b25">.</span> DO TRÁFEGO</div><div style="height:1px;background:#e5e7eb;margin:22px 0"></div><h1 style="font-size:27px;line-height:1.2;margin:0 0 18px">Olá, '+escapeEmail(student)+'!</h1><p style="font-size:16px;line-height:1.6">Seu acesso a <strong>'+escapeEmail(course)+'</strong> foi liberado. Vamos começar?</p><p style="font-size:16px;line-height:1.6">Clique abaixo para definir sua senha e entrar na área do aluno.</p><a href="'+escapeEmail(url)+'" style="display:block;margin:24px 0;background:#a9ef72;color:#14220e;text-decoration:none;text-align:center;padding:16px;border-radius:8px;font-size:15px;font-weight:bold">ACESSAR MEU CURSO</a><p style="font-size:16px;line-height:1.6">Nos vemos nas aulas!<br><strong>Victor do Tráfego</strong></p><div style="height:1px;background:#e5e7eb;margin:24px 0 16px"></div><p style="color:#626d7c;font-size:12px;line-height:1.6">Este link é individual e temporário. Não o compartilhe. Se você não reconhece esta compra, ignore esta mensagem.</p></td></tr></table></td></tr></table></body></html>'}
 const accessPayloadKey=id=>'access-email-private/'+id+'.bin';
 async function accessPayloadCrypto(env,job){let material=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('victor-access-email-v1:'+env.RESEND_API_KEY.trim()+':'+job.id));return crypto.subtle.importKey('raw',material,'AES-GCM',false,['encrypt','decrypt'])}
 async function emailPayload(env,job){
+const studentEntry=env.STUDENT_CUSTOM_DOMAIN_ENABLED==='true'?'https://alunos.victordotrafego.com.br/aluno/':STUDENT_URL;
 let key=await accessPayloadCrypto(env,job),path=accessPayloadKey(job.id),saved=await env.COURSE_MEDIA.get(path);
 if(saved){try{let data=new Uint8Array(await saved.arrayBuffer());if(data.length<29||data.length>100000)throw Error();let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},key,data.slice(12));let p=JSON.parse(new TextDecoder().decode(plain));if(p.to?.length!==1||p.to[0]!==job.email||p.from!==emailSender)throw Error();return p}catch{throw emailLinkError('cached_payload_unavailable')}}
+let student='aluno',course='seu curso';
+if(uuid.test(job.order_id||'')){
+ try{
+  const order=(await serverDb(env,'orders?select=product_id,students(name),products(name)&id=eq.'+job.order_id+'&limit=1'))?.[0];
+  const first=order?.students?.name?.trim().split(/\s+/)[0];
+  if(first&&first.length<=40)student=first[0].toUpperCase()+first.slice(1).toLowerCase();
+  if(order?.product_id==='70ff31e7-f90f-4452-9bdd-7de443bb1a22')course='Tráfego Pago Descomplicado';
+  else if(order?.products?.name&&!/homologa|asaas|teste/i.test(order.products.name))course=order.products.name.slice(0,100);
+ }catch{}
+}
 let type=job.existing?'recovery':'invite';
-let res=await fetch(BASE+'/auth/v1/admin/generate_link?redirect_to='+encodeURIComponent(STUDENT_URL),{method:'POST',headers:serverKeyHeaders(env),body:JSON.stringify({type,email:job.email,redirect_to:STUDENT_URL})});
+let res=await fetch(BASE+'/auth/v1/admin/generate_link?redirect_to='+encodeURIComponent(studentEntry),{method:'POST',headers:serverKeyHeaders(env),body:JSON.stringify({type,email:job.email,redirect_to:studentEntry})});
 if(!res.ok){if(res.body)await res.body.cancel();throw emailLinkError('auth_http_'+res.status)}
 let data=await res.json(),properties=data.properties||data,action;
 try{action=new URL(properties.action_link)}catch{throw emailLinkError('missing_activation_link')}
 if(action.origin!==BASE||action.pathname!=='/auth/v1/verify')throw emailLinkError('invalid_activation_link');
 let token=properties.hashed_token||action.searchParams.get('token'),verifiedType=properties.verification_type||action.searchParams.get('type')||type;
 if(typeof token!=='string'||token.length<20||token.length>512||!['invite','recovery'].includes(verifiedType))throw emailLinkError('invalid_activation_token');
-let activation=STUDENT_URL+'#token_hash='+encodeURIComponent(token)+'&type='+encodeURIComponent(verifiedType);
-let payload={from:emailSender,to:[job.email],subject:'Seu acesso ao curso está disponível!',html:accessEmailHtml(activation),text:'Seu acesso foi liberado! Defina sua senha e entre na área do aluno: '+activation+'\n\nVictor do Tráfego. Este link é individual e temporário.'};
+let activation=studentEntry+'#token_hash='+encodeURIComponent(token)+'&type='+encodeURIComponent(verifiedType);
+let payload={from:emailSender,to:[job.email],subject:'Seu acesso ao curso está disponível!',html:accessEmailHtml(activation,student,course),text:'Olá, '+student+'! Seu acesso a '+course+' foi liberado. Defina sua senha e entre na área do aluno: '+activation+'\n\nVictor do Tráfego. Este link é individual e temporário.'};
 let iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(payload)))),bytes=new Uint8Array(iv.length+encrypted.length);bytes.set(iv);bytes.set(encrypted,iv.length);
 await env.COURSE_MEDIA.put(path,bytes,{httpMetadata:{contentType:'application/octet-stream'}});
 return payload;
@@ -356,7 +367,7 @@ if(op==='file-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':st
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
 if(op==='file'&&method==='GET'&&!token)token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_student_media=([^;]+)/)?.[1];
 let uid=await studentIdentity(token);if(!uid)return json({error:'Entre na sua conta para continuar.'},401);
-if(op==='avatar'&&['PUT','DELETE'].includes(method))return await privatePhoto(req,env.COURSE_MEDIA,'avatars/'+uid+'.jpg');
+
 if(op==='progress'&&method==='POST'){
  if(req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')?.split(';')[0]!=='application/json')return json({error:'Requisição inválida.'},403);
  if(Number(req.headers.get('Content-Length'))>1024)return json({error:'Requisição inválida.'},413);
@@ -372,7 +383,14 @@ if(op==='progress'&&method==='POST'){
 }
 let catalog=await serverDb(env,'rpc/student_catalog',{method:'POST',body:JSON.stringify({p_uid:uid})});
 if(!catalog)return json({error:'Nenhuma conta de aluno vinculada a este e-mail.'},403);
+if(op==='avatar'&&['PUT','DELETE'].includes(method))return await privatePhoto(req,env.COURSE_MEDIA,'avatars/'+uid+'.jpg');
+catalog.courses=catalog.courses.filter(p=>p.id!==cardTestProduct&&p.id!=='e1a00000-0000-4000-8000-000000000001');
 if(op==='catalog'&&method==='GET'){
+ const commercial='70ff31e7-f90f-4452-9bdd-7de443bb1a22';
+ if(!catalog.courses.length){
+  const contact=await serverDb(env,'checkouts?select=support_email,support_whatsapp&product_id=eq.'+commercial+'&order=sales_enabled.desc,created_at.desc&limit=1').catch(()=>[]);
+  catalog.contact={email:contact[0]?.support_email||'',phone:contact[0]?.support_whatsapp||''};
+ }
  if(env.COURSE_MEDIA?.head)catalog.avatar=!!(await env.COURSE_MEDIA.head('avatars/'+uid+'.jpg').catch(()=>null));
  await Promise.allSettled(catalog.courses.map(c=>attachArt(env.COURSE_MEDIA,c)));
  const ids=catalog.courses.map(c=>c.id).filter(id=>uuid.test(id));
@@ -386,6 +404,7 @@ if(op==='catalog'&&method==='GET'){
    catalog.syncAvailable=progress.status==='fulfilled';
    const byLesson=new Map((progress.value||[]).map(r=>[r.lesson_id,r]));
    for(const course of catalog.courses){
+    if(course.id===commercial)course.name='Tráfego Pago Descomplicado';
     const contact=support.value?.find(c=>c.product_id===course.id&&(c.support_email||c.support_whatsapp));
     course.contact={email:contact?.support_email||'',phone:contact?.support_whatsapp||''};
     course.cover=products.value?.find(p=>p.id===course.id)?.cover_data||null;
@@ -783,7 +802,12 @@ return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amoun
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
 }
 
-export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(req.method==='GET'&&/^\/checkout\/trfego-descomplicado\/?$/.test(path)){
+export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;
+if(url.hostname==='alunos.victordotrafego.com.br'){
+ if(path==='/'){url.pathname='/aluno/';return Response.redirect(url.toString(),302)}
+ if(!path.startsWith('/api/student/')&&!['/aluno','/aluno/','/aluno/index.html'].includes(path))return new Response(null,{status:404});
+}
+if(req.method==='GET'&&/^\/checkout\/trfego-descomplicado\/?$/.test(path)){
   url.pathname='/checkout/trafego-descomplicado';
   return Response.redirect(url.toString(),302);
 }

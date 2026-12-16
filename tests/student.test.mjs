@@ -77,3 +77,29 @@ test('Somente administrador envia capas e a origem é verificada',async t=>{
  assert.equal((await put(host)).status,200);
  assert.equal(saved,'art/'+id+'/banner-'+id+'.jpg');
 });
+test('Uma conta de teste recebe apenas o contato de suporte comercial',async t=>{
+ mock(t,url=>Response.json(url.endsWith('/rpc/student_catalog')?{courses:['01','11'].map(n=>({id:'e1a00000-0000-4000-8000-0000000000'+n,name:'Homologação',modules:[]}))}:[{support_email:'ajuda@example.org'}]));
+ const c=await (await call('catalog')).json();
+ assert.deepEqual(c.courses,[]);
+ assert.equal(c.contact.email,'ajuda@example.org');
+});
+test('Vídeo aceita intervalo válido e rejeita arquivo de outra matrícula',async t=>{
+ mock(t,()=>Response.json({courses:[{id,modules:[{lessons:[{id:lesson,video_key:media,materials:[]}]}]}]}));
+ const env={SUPABASE_SERVER_KEY:'sb_secret_test',COURSE_MEDIA:{head:async()=>({size:10}),get:async(k,{range})=>({body:'0123456789'.slice(range.offset,range.offset+range.length)})}};
+ const get=(key,range)=>worker.fetch(new Request(host+'/api/student/file?key='+encodeURIComponent(key),{headers:{Cookie:'victor_student_media=test',Range:range}}),env,{});
+ const part=await get(media,'bytes=2-5');
+ assert.equal(part.status,206);assert.equal(await part.text(),'2345');
+ assert.equal((await get(media,'bytes=20-')).status,416);
+ assert.equal((await get(media.replace(lesson,uid),'bytes=0-')).status,403);
+});
+test('Boas-vindas personalizadas escapam os dados do comprador',async()=>{
+ const {accessEmailHtml}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessEmailHtml}').toString('base64'));
+ const html=accessEmailHtml('https://example.org','Maria <b>','Curso & aula');
+ assert.match(html,/Maria &lt;b&gt;/);assert.match(html,/Curso &amp; aula/);
+});
+test('Domínio de alunos encaminha para o curso e mantém o acesso administrativo separado',async()=>{
+ const root='https://alunos.victordotrafego.com.br';
+ assert.equal((await worker.fetch(new Request(root+'/'),{},{})).headers.get('Location'),root+'/aluno/');
+ assert.equal((await worker.fetch(new Request(root+'/api/content/status'),{},{})).status,404);
+ assert.equal((await worker.fetch(new Request(root+'/api/student/catalog'),{},{})).status,401);
+});

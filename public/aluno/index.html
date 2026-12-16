@@ -194,6 +194,21 @@ article .btnrow{gap:10px}
  .modules{grid-template-columns:minmax(0,1fr)}
  .lesson img{width:50px}
 }
+
+.controls,.controls label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.controls{margin:14px 0 20px}.controls label{cursor:pointer}
+.controls input{width:18px;height:18px;accent-color:var(--accent)}
+.controls .secondary{font-size:14px;padding:9px 12px;min-height:42px}
+.cinema .layout{grid-template-columns:minmax(0,1fr)}.cinema video{max-height:83vh}
+.security{margin-top:20px;border-top:1px solid var(--line);padding:0}
+.security form{display:grid;gap:14px;max-width:420px;padding:4px}
+.panel p{overflow-wrap:anywhere}.validity{font-size:14px;color:var(--muted);margin:8px 0 0}
+#activate h1{font-size:26px}.auth .tag{margin-bottom:12px}
+#pane .notice{background:linear-gradient(120deg,#102820,#101927);max-width:750px;margin-top:22px}
+.notice .cta{margin-top:18px}.notice h2{font-size:23px}
+#pane .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.actions button{font-size:15px}.actions .cta{margin-left:auto}
+@media(max-width:760px){.actions button{flex:1 1 128px}.actions .cta{flex-basis:100%}.notice{padding:20px}.controls label{width:100%}.hero .validity{font-size:12px}.hero:has(.validity) .portrait{max-height:38vw}.panel.block{padding:17px}}
 </style>
 </head><body>
 <header><div class="bar">
@@ -203,7 +218,7 @@ article .btnrow{gap:10px}
 <div id="menu" class="panel" hidden><div id="username"></div><button id="myprofile" class="link">Meu perfil</button><button id="logout" class="link">Sair da conta</button></div></div>
 </div></header><main>
 <section class="panel auth" id="auth"><h1>Área do aluno</h1><p>Entre com o e-mail utilizado na compra.</p><form id="login"><label>E-mail<input type="email" id="email" required autocomplete="email"></label><label>Senha<input type="password" id="password" required autocomplete="current-password"></label><button class="wide">Entrar</button></form><button id="forgot" class="link">Criar ou recuperar minha senha</button><p id="authMsg" class="msg" role="status"></p></section>
-<section class="panel auth" id="activate" hidden><h1>Crie sua senha</h1><p>Defina uma senha para acessar seu curso quando quiser.</p><form id="setPassword"><label>Nova senha<input type="password" id="newPassword" minlength="8" required autocomplete="new-password"></label><label>Confirme a senha<input type="password" id="confirmPassword" minlength="8" required autocomplete="new-password"></label><button class="wide">Salvar e acessar o curso</button></form><p id="activateMsg" class="msg" role="status"></p><button id="cancelActivation" class="link">Voltar ao login</button></section>
+<section class="panel auth" id="activate" hidden><div class="tag">Victor do Tráfego</div><h1>Crie sua senha</h1><p>Defina uma senha para acessar seu curso quando quiser.</p><form id="setPassword"><label>Nova senha<input type="password" id="newPassword" minlength="8" required autocomplete="new-password"></label><label>Confirme a senha<input type="password" id="confirmPassword" minlength="8" required autocomplete="new-password"></label><button class="wide">Salvar e acessar o curso</button></form><p id="activateMsg" class="msg" role="status"></p><button id="cancelActivation" class="link">Voltar ao login</button></section>
 <section id="app" hidden><div id="pane"></div><p id="sync" hidden role="status"></p></section>
 </main><script>
 'use strict';const BASE='https://ffqrlhjwltzjgixtywcr.supabase.co',KEY='sb_publishable_hXN8NYjSggNt8KzBhUGCJw_38mbgrKU',REDIRECT=location.origin+'/aluno/',$=id=>document.getElementById(id);let session=null,catalog=null;
@@ -248,18 +263,23 @@ function normalize(c){
 }
 function go(dest,p=selected){
  leave();pane.querySelector('.modules')?.cleanup?.();view=dest;selected=p;seq++;
- pane.replaceChildren();
+ pane.replaceChildren();pane.classList.remove('cinema');
+ $('nav').querySelector('[data-tab=files]').hidden=!catalog.courses.some(c=>lessons(c).some(l=>l.materials?.length));
  for(const b of $('nav').children){
-  const current=b.dataset.tab===dest;
+  const current=b.dataset.tab===(dest==='lesson'?'home':dest);
   b.classList.toggle('on',current);if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  }
  $('menu').hidden=true;window.scrollTo(0,0);
  if(dest==='profile'){profilePage();return}
- if(!catalog.courses.length){pane.append(el('h1','Meus cursos'),el('p','Você ainda não tem nenhum curso com acesso ativo.'));return}
+ if(dest==='help'){help();return}
+ if(!catalog.courses.length){
+  const box=wrap('panel notice',el('h2','Nenhum curso ativo no momento'),el('p','Se você já comprou um curso, confira se entrou com o e-mail da compra. Precisa de ajuda para encontrar seu acesso?'),click('Falar com o suporte',()=>go('help'),'cta','help'));
+  pane.append(el('h1','Meus cursos'),box);return
+ }
  if(dest==='home')home(p);
  if(dest==='courses')courses();
  if(dest==='files')materials();
- if(dest==='help')help()
+
 }
 function show(name){
  for(const id of ['auth','activate','app'])$(id).hidden=id!==name;
@@ -277,7 +297,7 @@ async function request(path,opts={}){
  if(!refreshing)refreshing=refresh().finally(()=>{refreshing=null});
  await refreshing;
  const r=await fetch('/api/student/'+path,{...opts,headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',...opts.headers}});
- const value=await r.json();if(!r.ok)throw Error(value.error||'Não foi possível consultar o curso.');return value
+ const value=await r.json().catch(()=>({}));if(r.status===401)throw Error('Sua sessão expirou. Entre novamente para continuar.');if(!r.ok)throw Error(value.error||'Não foi possível consultar o curso.');return value
 }
 async function loadCatalog(){
  catalog=normalize(await request('catalog'));
@@ -314,6 +334,50 @@ function avatar(){
  if(catalog.avatar)$('avatar').append(imageFor('avatar'))
 }
 $('myprofile').onclick=()=>go('profile');
+function validity(p){
+ return p.expiresAt?'Acesso até '+new Date(p.expiresAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Acesso sem prazo de término'
+}
+function passwordPanel(){
+ const section=el('details',undefined,'security');
+ section.innerHTML='<summary>Alterar senha</summary><form><label>Senha atual<input required type="password" autocomplete="current-password"></label><label>Nova senha<input required type="password" autocomplete="new-password" minlength="8" placeholder="Pelo menos 8 caracteres"></label><label>Confirme a nova senha<input type="password" autocomplete="new-password" required minlength="8"></label><button class="cta">Salvar nova senha</button><span role="status"></span></form>';
+ const form=section.querySelector('form'),btn=form.querySelector('button'),msg=form.querySelector('span');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const [old,p,confirm]=Array.from(form.querySelectorAll('input'),i=>i.value);
+  if(p!==confirm||p===old){msg.textContent=p===old?'Escolha uma senha diferente.':'As senhas não coincidem.';return}
+  const current=session;
+  btn.disabled=true;msg.textContent='Verificando…';
+  try{
+   const login=await auth('token?grant_type=password',{email:catalog.email,password:old});
+   if(current!==session||!section.isConnected)return;
+   save(login);
+   await auth('user',{password:p},session.access_token,'PUT');
+   form.reset();msg.textContent='Senha atualizada com sucesso.'
+  }catch{msg.textContent='Confira sua senha atual e tente novamente.'}
+  finally{btn.disabled=false}
+ };return section
+}
+function playbackTools(v,p,next){
+ const tools=wrap('controls');
+ const cinema=click('Modo cinema',()=>{
+  const on=pane.classList.toggle('cinema');cinema.textContent=on?'Sair do cinema':'Modo cinema';cinema.setAttribute('aria-pressed',String(on));v.scrollIntoView({block:'center'})
+ },'secondary');
+ const full=click('Tela cheia',async()=>{
+  try{if(v.requestFullscreen)await v.requestFullscreen();else v.webkitEnterFullscreen()}
+  catch{warn('Use o controle de tela cheia do vídeo.')}
+ },'secondary');
+ tools.append(cinema);
+ if(v.requestFullscreen||v.webkitEnterFullscreen)tools.append(full);
+ if(next){
+  const label=el('label'),auto=el('input');auto.type='checkbox';
+  auto.checked=sessionStorage.getItem('autoNext')==='yes';
+  auto.onchange=()=>sessionStorage.setItem('autoNext',auto.checked?'yes':'no');
+  label.append(auto,'Avançar automaticamente');tools.append(label);
+  v.addEventListener('ended',()=>{if(playing?.video===v&&auto.checked)openLesson(p,next,true)})
+ }
+ return tools
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pane.classList.contains('cinema'))pane.querySelector('.controls button')?.click()});
 function profilePage(){
  pane.append(el('h1','Meu perfil'));
  const box=wrap('panel block',el('h2',catalog.name||'Aluno'));
@@ -334,17 +398,22 @@ function profilePage(){
   finally{input.value='';add.disabled=del.disabled=false}
  }
  input.onchange=()=>{if(input.files[0])upload(input.files[0])};
- box.append(input,wrap('btnrow',add,del),status);pane.append(box,el('h2','Aulas recentes','block'));
+ if(catalog.email)box.append(el('p',catalog.email));
+ if(catalog.phone)box.append(el('p',catalog.phone));
+ box.append(input,wrap('btnrow',add,del),status);
+ if(catalog.email)box.append(passwordPanel());
+ pane.append(box);
  const recentLessons=catalog.courses.flatMap(p=>lessons(p).filter(stamp).map(l=>({p,l}))).sort((a,b)=>stamp(b.l)-stamp(a.l)).slice(0,8);
+ if(recentLessons.length)pane.append(el('h2','Aulas recentes','block'));
  for(const {p,l} of recentLessons)pane.append(click(p.name+' · '+l.title+' — '+(l.progress.completed?'Concluída':time(l.progress.seconds)),()=>openLesson(p,l),'line','play'));
- if(!recentLessons.length)pane.append(el('p','Suas últimas aulas aparecerão aqui.'))
+
 }
 function courses(){
  pane.append(el('h1','Meus cursos'));const grid=wrap('grid');
  for(const p of catalog.courses){
   const a=lessons(p),b=click('',()=>go('home',p),'course');
   if(p.art)b.append(imageFor(p.art));else if(cover(p))b.append(picture(p));else b.append(art(catalog.courses.indexOf(p)+2000));
-  b.append(wrap('caption',el('strong',p.name),el('small',a.length?count(a)+' de '+a.length+' aulas concluídas':'Conteúdo em preparação'),track(percent(a)),el('span','Abrir curso ›','green')));grid.append(b)
+  b.append(wrap('caption',el('strong',p.name),el('small',a.length?count(a)+' de '+a.length+(a.length===1?' aula concluída':' aulas concluídas'):'Conteúdo em preparação'),track(percent(a)),el('small',validity(p)),el('span','Abrir curso ›','green')));grid.append(b)
  }
  pane.append(grid)
 }
@@ -381,11 +450,12 @@ function home(p){
  }
  const m=p.modules.findIndex(x=>x.lessons.includes(l)),n=p.modules[m].lessons.indexOf(l);
  hero.append(el('h2',l.title,'title'),el('div','Módulo '+pad(m+1)+'  •  Aula '+pad(n+1),'meta'));
- let title=done===a.length?'Rever aula':!last?'Começar curso':last===l?'Continuar aula':'Próxima aula';
+ let title=done===a.length?'Rever aula':!last?'Começar curso':last===l?'Continuar assistindo':'Próxima aula';
  const actions=wrap('btnrow',click(title,()=>openLesson(p,l),'cta','play'));
  if(l.progress?.duration&&!l.progress.completed)actions.append(wrap('row time',ico('clock',18),time(l.progress.seconds)+' / '+time(l.progress.duration)));
  hero.append(actions);
  hero.append(wrap('progress',wrap('row',el('strong','Progresso do curso'),wrap('row',el('span',done+' de '+a.length+(a.length===1?' aula':' aulas')),el('span',pct+'%','green'))),track(pct)));
+ hero.append(el('div',validity(p),'validity'));
  const tools=wrap('tools'),grid=wrap('modules');
  pane.append(wrap('row',el('h2','Módulos do curso'),tools),grid);
  for(let i=0;i<p.modules.length;i++){
@@ -438,6 +508,7 @@ function flush(){
  if(playing?.video&&!playing.video.paused&&!playing.video.ended)remember(playing.lesson,null,playing.video)
 }
 window.addEventListener('pagehide',flush);
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 function fileLink(t,label){
  const link=el('a',undefined,'line');link.href='/api/student/file?key='+encodeURIComponent(t.key);link.download='';
@@ -445,7 +516,12 @@ function fileLink(t,label){
  link.append(ico('files'),desc,ico('down'));
  link.onclick=async e=>{
   e.preventDefault();if(link.dataset.busy)return;link.dataset.busy='1';
-  try{await request('catalog');const a=el('a');a.href=link.href;a.download='';a.click();warn('')}
+  try{
+   await refresh();
+   const result=await fetch(link.href,{headers:{Authorization:'Bearer '+session.access_token}});
+   if(!result.ok||!result.headers.get('Content-Type')?.startsWith('application/pdf'))throw Error();
+   const a=el('a');a.href=URL.createObjectURL(await result.blob());a.download=(t.title||'Material').replace(/[^a-zA-Z0-9À-ÿ _-]/g,' ').trim()+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);warn('')
+  }
   catch{warn('Não foi possível acessar o material. Entre novamente para atualizar seu acesso.')}
   finally{delete link.dataset.busy}
  };
@@ -461,7 +537,7 @@ function materials(){
 }
 function help(){
  pane.append(el('h1','Suporte'),el('p','Escolha o canal de atendimento do curso.'));
- for(const p of catalog.courses){
+ for(const p of catalog.courses.length?catalog.courses:[{name:'Victor do Tráfego',contact:catalog.contact}]){
   const c=support(p),box=wrap('panel block',el('h3',p.name));pane.append(box);
   const digits=(c.phone||'').replace(/\D/g,'');
   const phone=digits.length===10||digits.length===11?'55'+digits:digits;
@@ -471,10 +547,10 @@ function help(){
   if(/^[^\s@?]+@[^\s@?]+\.[^\s@?]+$/.test(c.email)){
     const mail=el('a','Enviar e-mail','line');mail.prepend(ico('mail'));mail.href='mailto:'+encodeURIComponent(c.email).replace('%40','@');box.append(mail)
   }
-  if(box.children.length===1)box.append(el('p','O atendimento deste curso ainda não foi configurado. Consulte os dados de contato da sua compra.'))
+  if(box.children.length===1)box.append(el('p','Consulte o contato de suporte no e-mail da sua compra.'))
  }
 }
-async function openLesson(p,l){
+async function openLesson(p,l,autoPlay=false){
  go('lesson',p);const ticket=seq;
  const back=click('Voltar ao curso',()=>go('home'),'crumb','left');pane.append(back,el('p','Carregando aula…'));
  try{
@@ -486,7 +562,7 @@ async function openLesson(p,l){
   if(!current){catalog=c;selected=latest||c.courses[0];go('home');warn('Esta aula não está disponível.');return}
   if(c.syncAvailable===false)warn('Você pode assistir, mas o progresso está indisponível. Atualize a página para tentar de novo.');
   catalog=c;selected=p=latest;l=current;
-  const a=lessons(p),next=a[a.indexOf(l)+1],mod=p.modules.find(m=>m.lessons.includes(l));
+  const a=lessons(p),prev=a[a.indexOf(l)-1],next=a[a.indexOf(l)+1],mod=p.modules.find(m=>m.lessons.includes(l));
   const article=el('article'),side=el('aside',undefined,'lessonlist');
   pane.replaceChildren(back,wrap('layout',article,side));
   article.append(el('div','Módulo '+pad(p.modules.indexOf(mod)+1)+' • '+mod.title,'tag'),el('h2',l.title));
@@ -519,13 +595,16 @@ async function openLesson(p,l){
    for(const rate of [.75,1,1.25,1.5,1.75,2])speed.add(new Option(rate+'×',rate,false,rate===1));
    speed.onchange=()=>v.playbackRate=Number(speed.value);
    v.onratechange=()=>speed.value=String(v.playbackRate);
-   article.append(wrap('row',el('span','Velocidade da aula'),speed))
+   article.append(wrap('row',el('span','Velocidade da aula'),speed),playbackTools(v,p,next));
+   if(autoPlay)v.play().catch(()=>{if(playing===player)warn('Toque no vídeo para começar a aula.')})
   }
   if(l.body)article.append(el('div',l.body,'body'));
+  if(l.materials.length)article.append(el('h3','Materiais da aula','block'));
   for(const t of l.materials)article.append(fileLink(t));
   mark=click('',()=>{remember(l,!l.progress.completed,player.video);update()});
   mark.disabled=c.syncAvailable===false;
-  const actions=wrap('btnrow',mark,click(next?'Próxima aula':'Voltar ao curso',()=>next?openLesson(p,next):go('home'),'cta','right'));
+  const actions=wrap('actions',mark,click(next?'Próxima aula':'Voltar ao curso',()=>next?openLesson(p,next):go('home'),'cta','right'));
+  if(prev)actions.prepend(click('Aula anterior',()=>openLesson(p,prev),'secondary','left'));
   article.append(actions);
   for(const m of p.modules){
    const section=el('details');section.open=m===mod;
@@ -538,21 +617,23 @@ async function openLesson(p,l){
    side.append(section)
   }
   remember(l);update()
- }catch(e){if(ticket===seq)pane.replaceChildren(back,el('p',e.message),click('Tentar de novo',()=>openLesson(p,l),'secondary block'))}
+ }catch(e){if(ticket===seq)pane.replaceChildren(back,el('p','Não foi possível abrir a aula. Confira sua conexão ou entre novamente.'),click('Tentar de novo',()=>openLesson(p,l),'secondary block'))}
 }
 async function logout(){
  seq++;leave();pane.querySelector('.modules')?.cleanup?.();show('auth');pane.replaceChildren();warn('');
  $('login').querySelector('button').disabled=true;
  const closing=session;await queue;
  session=null;catalog=null;selected=null;
- sessionStorage.removeItem('victor_student_session');$('login').reset();$('setPassword').reset();
+ sessionStorage.removeItem('victor_student_session');sessionStorage.removeItem('autoNext');$('login').reset();$('setPassword').reset();
  if(closing?.access_token)try{await auth('logout',{},closing.access_token)}catch{}
  try{await fetch('/api/student/file-clear',{method:'POST'})}catch{}
  $('login').querySelector('button').disabled=false;
 }
 $('logout').onclick=logout;$('cancelActivation').onclick=logout;
-$('login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;$('authMsg').textContent='Entrando…';try{save(await auth('token?grant_type=password',{email:$('email').value.trim(),password:$('password').value}));await loadCatalog();$('authMsg').textContent=''}catch(err){$('authMsg').textContent=err.message}finally{b.disabled=false}};
+$('login').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button');b.disabled=true;$('authMsg').textContent='Entrando…';try{save(await auth('token?grant_type=password',{email:$('email').value.trim(),password:$('password').value}));await loadCatalog();$('authMsg').textContent=''}catch(err){$('authMsg').textContent='Confira seu e-mail e sua senha. Se o problema continuar, solicite um novo link.'}finally{b.disabled=false}};
 $('forgot').onclick=async()=>{let email=$('email').value.trim();if(!$('email').checkValidity()||!email){$('email').reportValidity();return}$('forgot').disabled=true;try{await auth('recover?redirect_to='+encodeURIComponent(REDIRECT),{email});$('authMsg').textContent='Se houver uma conta para esse e-mail, você receberá um link para definir a senha.'}catch{$('authMsg').textContent='Não foi possível solicitar um novo link agora. Aguarde e tente novamente.'}finally{$('forgot').disabled=false}};
-$('setPassword').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button'),p=$('newPassword').value;if(p!==$('confirmPassword').value){$('activateMsg').textContent='As senhas precisam ser iguais.';return}b.disabled=true;try{await refresh();await auth('user',{password:p},session.access_token,'PUT');await loadCatalog();e.target.reset()}catch(err){$('activateMsg').textContent=err.message}finally{b.disabled=false}};
-(async()=>{let h=new URLSearchParams(location.hash.slice(1)),q=new URLSearchParams(location.search);let access=h.get('access_token'),type=h.get('type'),tokenHash=h.get('token_hash')||q.get('token_hash');if(access||tokenHash||h.get('error')||q.has('token_hash')){clearHash();try{if(tokenHash){let t=h.get('type')||q.get('type');if(!['invite','recovery','email','signup','magiclink'].includes(t))throw Error('Link inválido.');save(await auth('verify',{token_hash:tokenHash,type:t}))}else if(access)save({access_token:access,refresh_token:h.get('refresh_token'),expires_in:h.get('expires_in')});else throw Error('Link expirado. Solicite um novo link.');let u=await auth('user',undefined,session.access_token,'GET');if(!u.email_confirmed_at)throw Error('Confirme seu e-mail para continuar.');show('activate');return}catch(e){session=null;sessionStorage.removeItem('victor_student_session');$('authMsg').textContent=e.message;return}}try{session=JSON.parse(sessionStorage.getItem('victor_student_session'));if(session)await loadCatalog()}catch(e){session=null;sessionStorage.removeItem('victor_student_session');$('authMsg').textContent=e.message}})();
+$('setPassword').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('button'),p=$('newPassword').value;if(p!==$('confirmPassword').value){$('activateMsg').textContent='As senhas precisam ser iguais.';return}b.disabled=true;try{await refresh();await auth('user',{password:p},session.access_token,'PUT');await loadCatalog();warn('Senha salva. Boas-vindas à área do aluno!');setTimeout(()=>{if($('sync').textContent.startsWith('Senha salva.'))warn('')},4500);e.target.reset()}catch(err){$('activateMsg').textContent=err.message}finally{b.disabled=false}};
+(async()=>{let h=new URLSearchParams(location.hash.slice(1)),q=new URLSearchParams(location.search);let access=h.get('access_token'),type=h.get('type'),tokenHash=h.get('token_hash')||q.get('token_hash');if(access||tokenHash||h.get('error')||q.has('token_hash')){clearHash();try{if(tokenHash){let t=h.get('type')||q.get('type');if(!['invite','recovery','email','signup','magiclink'].includes(t))throw Error('Link inválido.');save(await auth('verify',{token_hash:tokenHash,type:t}))}else if(access)save({access_token:access,refresh_token:h.get('refresh_token'),expires_in:h.get('expires_in')});else throw Error('Link expirado. Solicite um novo link.');let u=await auth('user',undefined,session.access_token,'GET');if(!u.email_confirmed_at)throw Error('Confirme seu e-mail para continuar.');if((type||q.get('type'))==='recovery')$('activate').querySelector('h1').textContent='Defina sua nova senha';
+ else $('activate').querySelector('.tag').textContent='Acesso confirmado';
+ show('activate');return}catch(e){session=null;sessionStorage.removeItem('victor_student_session');$('authMsg').textContent='Este link expirou ou já foi usado. Entre com sua senha ou solicite um novo link.';return}}try{session=JSON.parse(sessionStorage.getItem('victor_student_session'));if(session)await loadCatalog()}catch(e){session=null;sessionStorage.removeItem('victor_student_session');$('authMsg').textContent=e.message}})();
 </script></body></html>
