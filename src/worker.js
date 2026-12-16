@@ -47,16 +47,29 @@ let len=Number(req.headers.get('Content-Length'));if(len>262144)return json({err
 let raw=await req.text();if(raw.length>262144)return json({error:'Evento muito grande.'},413);
 let b;try{b=JSON.parse(raw)}catch{return json({error:'JSON inválido.'},400)}
 if(!productionEvents.has(b?.event))return json({ok:true,ignored:true});
-let ref=b?.payment?.externalReference;if(typeof ref!=='string'||!ref.startsWith(productionPrefix))return json({ok:true,ignored:true});
-let orderId=ref.slice(productionPrefix.length),providerId=b?.payment?.id;
-if(!uuid.test(orderId)||!paymentId.test(providerId||'')||typeof b.id!=='string'||b.id.length<1||b.id.length>255)return json({error:'Evento inválido.'},400);
+let ref=b?.payment?.externalReference,providerId=b?.payment?.id,group=b?.payment?.installment;
+let orderId=typeof ref==='string'&&ref.startsWith(productionPrefix)?ref.slice(productionPrefix.length):null;
+if(!orderId&&!installmentId.test(group||''))return json({ok:true,ignored:true});
+if((orderId&&!uuid.test(orderId))||!paymentId.test(providerId||'')||typeof b.id!=='string'||b.id.length<1||b.id.length>255)return json({error:'Evento inválido.'},400);
 if(!serverKeyHeaders(env))return json({error:'Servidor de matrículas ainda não configurado.'},503);
-let orders=await serverDb(env,'orders?select=id,provider_id,amount_cents,fee_cents,payment_method,checkout_id,status,paid_at&id=eq.'+orderId+'&limit=1'),o=orders?.[0];
-if(!o||!o.checkout_id||!o.provider_id)return json({error:'Pedido ainda não vinculado.'},503);
-if(o.provider_id!==providerId)return json({error:'Pedido divergente.'},409);
-let p=await productionPayment(env,providerId),amount=cents(p.value),expectedMethod=o.payment_method==='pix'?'PIX':o.payment_method==='card'?'CREDIT_CARD':null;
-if(p.id!==providerId||p.externalReference!==ref||amount!==o.amount_cents||!expectedMethod||p.billingType!==expectedMethod)return json({error:'Dados da cobrança divergentes.'},409);
+let filter=orderId?'id=eq.'+orderId:'provider_installment_id=eq.'+encodeURIComponent(group);
+let o=(await serverDb(env,'orders?select='+checkoutOrderFields+'&'+filter+'&limit=1'))?.[0];
+if(!o||!o.checkout_id)return json({ok:true,ignored:true});
+orderId=o.id;
 if(b.event==='PAYMENT_CREDIT_CARD_CAPTURE_REFUSED'&&orderId!==cardTestId)return json({ok:true,ignored:true});
+if(!o.provider_id&&!o.provider_customer_id)return json({error:'Pedido ainda não vinculado.'},503);
+let p;
+if(o.installment_count>1){
+ p=await groupPayment(env,o,o.provider_installment_id||group,providerId);
+}else{
+ if(o.provider_id&&o.provider_id!==providerId)return json({error:'Pedido divergente.'},409);
+ p=await productionPayment(env,providerId);
+ if(p.id!==providerId)return json({error:'Pedido divergente.'},409);
+}
+if(!matchesCheckoutPayment(p,o))return json({error:'Dados da cobrança divergentes.'},409);
+if(!o.provider_id)await bindCheckoutPayment(env,o,p);
+providerId=p.id;
+let amount=cents(p.value);
 if(b.event==='PAYMENT_CREDIT_CARD_CAPTURE_REFUSED'&&p.status==='PENDING'){
  const current=await controlledCardOrder(env);
  if(current.checkout_started_at&&matchesControlledCard(p,current)&&current.status==='pending'&&!p.deleted)
@@ -322,10 +335,13 @@ return json({error:'Operação desconhecida.'},404)
 
 const checkoutSlug=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const checkoutSecret=/^[a-f0-9]{64}$/;
-const checkoutOrderFields='id,provider_id,amount_cents,fee_cents,payment_method,checkout_id,status,paid_at,checkout_started_at';
-const publicCheckoutEnabled=env=>String(env.CHECKOUT_PUBLIC_ENABLED||'').toLowerCase()==='true'&&!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32&&!!serverKeyHeaders(env)&&accessMailEnabled(env);
+const checkoutOrderFields='id,provider_id,provider_customer_id,provider_installment_id,installment_count,amount_cents,fee_cents,payment_method,checkout_id,status,paid_at,checkout_started_at';
+// Production rollout is scoped to one offer. Publication also requires explicit opt-in in the database.
+const rollout={checkout:'2f4e9a77-10cb-4672-b182-6316d2483948',product:'70ff31e7-f90f-4452-9bdd-7de443bb1a22',price:9700};
+const allowedOffer=(c,price)=>c?.id===rollout.checkout&&c.product_id===rollout.product&&!c.offer_id&&price===rollout.price;
+const publicCheckoutEnabled=env=>String(env.CHECKOUT_PUBLIC_ENABLED??'true').toLowerCase()==='true'&&!!env.ASAAS_API_KEY&&!env.ASAAS_API_KEY.startsWith('$aact_hmlg_')&&!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32&&!!serverKeyHeaders(env)&&accessMailEnabled(env);
 
-const directCardEnabled=env=>String(env.CHECKOUT_DIRECT_CARD_ENABLED||'').toLowerCase()==='true'&&!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32&&!!serverKeyHeaders(env)&&accessMailEnabled(env);
+const directCardEnabled=env=>String(env.CHECKOUT_DIRECT_CARD_ENABLED??'true').toLowerCase()==='true'&&publicCheckoutEnabled(env);
 function validCardNumber(n){if(!/^\d{13,19}$/.test(n)||/^(\d)\1+$/.test(n))return false;let sum=0,twice=false;for(let i=n.length-1;i>=0;i--){let v=Number(n[i]);if(twice){v*=2;if(v>9)v-=9}sum+=v;twice=!twice}return sum%10===0}
 function checkoutFieldError(b){
  const clean=v=>String(v??'').replace(/\D/g,'');
@@ -414,7 +430,7 @@ async function directCardPayment(env,path,payment,card){
  throw e
 }
  let p=await r.json().catch(()=>{console.error('Card gateway invalid JSON');throw Error('Invalid gateway response')});
- return {id:p.id,customer:p.customer,externalReference:p.externalReference,billingType:p.billingType,value:p.value,netValue:p.netValue,status:p.status,deleted:p.deleted};
+ return {id:p.id,customer:p.customer,externalReference:p.externalReference,billingType:p.billingType,value:p.value,netValue:p.netValue,status:p.status,deleted:p.deleted,installment:p.installment,installmentNumber:p.installmentNumber};
 }
 function checkoutAdminToken(req){return req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1]}
 // One authenticated, fixed R$10 order only. Public sales remain independently opt-in.
@@ -500,15 +516,89 @@ function previewCookie(token){return 'victor_checkout_preview='+token+'; Path=/a
 async function sha256hex(s){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('')}
 function cardInvoice(p,sandbox=false){try{let u=new URL(p.invoiceUrl),valid=sandbox?['sandbox.asaas.com','www.sandbox.asaas.com']:['asaas.com','www.asaas.com'];if(u.protocol==='https:'&&valid.includes(u.hostname)&&u.pathname.startsWith('/i/')&&!u.username&&!u.password)return u.href}catch{}return null}
 async function getCheckoutConfig(env,slug,preview){
-let c=(await serverDb(env,'checkouts?select=id,product_id,offer_id,name,slug,headline,subtitle,accent,allow_pix,allow_card,status,banner_data,portrait_data,producer_name,producer_caption,benefits,support_email,support_whatsapp,show_cover,show_guarantee,show_access,show_security&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!c||[cardTestProduct,'e1a00000-0000-4000-8000-000000000001'].includes(c.product_id)||(!preview&&c.status!=='ready'))return null;
+let c=(await serverDb(env,'checkouts?select=id,product_id,offer_id,sales_enabled,max_installments,name,slug,headline,subtitle,accent,allow_pix,allow_card,status,banner_data,portrait_data,producer_name,producer_caption,benefits,support_email,support_whatsapp,show_cover,show_guarantee,show_access,show_security&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!c||[cardTestProduct,'e1a00000-0000-4000-8000-000000000001'].includes(c.product_id)||(!preview&&(c.status!=='ready'||!c.sales_enabled)))return null;
 let p=(await serverDb(env,'products?select=id,name,description,price_cents,cover_data,guarantee_days,access_days,active&id=eq.'+c.product_id+'&limit=1'))?.[0];if(!p||(!preview&&!p.active))return null;
 let price=p.price_cents,offer=null;if(c.offer_id){offer=(await serverDb(env,'product_offers?select=id,name,price_cents,active&id=eq.'+c.offer_id+'&product_id=eq.'+p.id+'&limit=1'))?.[0];if(!offer||(!preview&&!offer.active))return null;price=offer.price_cents}
-return {name:c.name,slug:c.slug,headline:c.headline,subtitle:c.subtitle,accent:c.accent,allowPix:c.allow_pix,allowCard:c.allow_card,cardDirectEnabled:directCardEnabled(env),banner:c.banner_data,portrait:c.portrait_data,producer:c.producer_name,producerCaption:c.producer_caption,benefits:c.benefits,supportEmail:c.support_email,supportWhatsapp:c.support_whatsapp,showCover:c.show_cover,showGuarantee:c.show_guarantee,showAccess:c.show_access,showSecurity:c.show_security,product:p.name,description:p.description,cover:p.cover_data,guaranteeDays:p.guarantee_days,accessDays:p.access_days,amountCents:price,offerName:offer?.name||null,preview,enabled:!preview&&publicCheckoutEnabled(env)};
+if(!preview&&(!allowedOffer(c,price)||!publicCheckoutEnabled(env)||(!c.allow_pix&&(!c.allow_card||!directCardEnabled(env)))||
+   !await serverDb(env,'rpc/checkout_has_lesson',{method:'POST',body:JSON.stringify({p_product:p.id})})))return null;
+const maxInstallments=c.allow_card?Math.max(1,Math.min(12,c.max_installments||1,Math.floor(price/500))):1;
+return {maxInstallments,name:c.name,slug:c.slug,headline:c.headline,subtitle:c.subtitle,accent:c.accent,allowPix:c.allow_pix,allowCard:c.allow_card&&(preview||directCardEnabled(env)),cardDirectEnabled:directCardEnabled(env),banner:c.banner_data,portrait:c.portrait_data,producer:c.producer_name,producerCaption:c.producer_caption,benefits:c.benefits,supportEmail:c.support_email,supportWhatsapp:c.support_whatsapp,showCover:c.show_cover,showGuarantee:c.show_guarantee,showAccess:c.show_access,showSecurity:c.show_security,product:p.name,description:p.description,cover:p.cover_data,guaranteeDays:p.guarantee_days,accessDays:p.access_days,amountCents:price,offerName:offer?.name||null,preview,enabled:!preview&&publicCheckoutEnabled(env)};
 }
 async function findCheckoutOrder(env,id,secret){let hash=await sha256hex(secret);return (await serverDb(env,'orders?select='+checkoutOrderFields+'&id=eq.'+id+'&checkout_token_hash=eq.'+hash+'&limit=1'))?.[0]||null}
-function matchesCheckoutPayment(p,o){return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+o.id&&p.billingType===(o.payment_method==='pix'?'PIX':'CREDIT_CARD')&&cents(p.value)===o.amount_cents&&(!o.provider_id||o.provider_id===p.id)}
-async function bindCheckoutPayment(env,o,p){if(!matchesCheckoutPayment(p,o))throw Error('Checkout payment mismatch');let rows=await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({provider_id:p.id})});if(!rows?.length){let row=(await serverDb(env,'orders?select=provider_id&id=eq.'+o.id+'&limit=1'))?.[0];if(row?.provider_id!==p.id)throw Error('Checkout bind mismatch')}o.provider_id=p.id}
-async function lookupUnboundCheckout(env,o){if(o.provider_id)return productionPayment(env,o.provider_id);let b=await liveAsaas(env,'/payments?limit=2&externalReference='+encodeURIComponent(productionPrefix+o.id));if(!Array.isArray(b.data)||b.hasMore||b.data.length>1)throw Error('Ambiguous checkout');if(b.data.length===1){await bindCheckoutPayment(env,o,b.data[0]);return b.data[0]}return null}
+const installmentId=/^[a-zA-Z0-9_-]{5,100}$/;
+const groupVerified=Symbol('verified group');
+function matchesCheckoutPayment(p,o){
+ return paymentId.test(p?.id||'')&&p.externalReference===productionPrefix+o.id&&
+   p.billingType===(o.payment_method==='pix'?'PIX':'CREDIT_CARD')&&cents(p.value)===o.amount_cents&&
+   (!o.provider_id||o.provider_id===p.id)&&(!o.provider_customer_id||p.customer===o.provider_customer_id)&&
+   (o.installment_count>1?p[groupVerified]===true&&(!o.provider_installment_id||o.provider_installment_id===p.installment):!p.installment);
+}
+// A single installment must never be treated as the full price. Use PAYMENT:READ for the whole group.
+async function groupPayment(env,o,group,anchorId){
+ if(o.payment_method!=='card'||!(o.installment_count>1)||!o.provider_customer_id||
+    !installmentId.test(group||'')||(o.provider_installment_id&&group!==o.provider_installment_id))
+   throw Error('Invalid payment group');
+ const list=await liveAsaas(env,'/payments?limit=100&installment='+encodeURIComponent(group));
+ if(!Array.isArray(list?.data)||list.hasMore||list.data.length!==o.installment_count||
+    (list.totalCount!=null&&list.totalCount!==o.installment_count))throw Error('Incomplete payment group');
+ const parts=[...list.data].sort((a,b)=>a.installmentNumber-b.installmentNumber);
+ const first=parts[0],ids=new Set();
+ let total=0,net=0,hasNet=true;
+ for(const [i,p] of parts.entries()){
+   const amount=cents(p.value),received=cents(p.netValue);
+   if(!paymentId.test(p.id||'')||ids.has(p.id)||p.installment!==group||p.installmentNumber!==i+1||
+      p.billingType!=='CREDIT_CARD'||p.customer!==o.provider_customer_id||
+      ((i===0||p.externalReference)&&p.externalReference!==productionPrefix+o.id)||!amount||amount<500)
+     throw Error('Unexpected installment');
+   ids.add(p.id);total+=amount;
+   if(received===null||received>amount)hasNet=false;else net+=received;
+ }
+ if(total!==o.amount_cents||!ids.has(anchorId)||(o.provider_id&&first.id!==o.provider_id))
+   throw Error('Group mismatch');
+ const reversed=parts.find(p=>['chargeback','refunded'].includes(verifiedCheckoutStatus(p)));
+ const captured=parts.every(p=>!p.deleted&&verifiedCheckoutStatus(p)==='paid');
+ const state=reversed?.status||(captured?'CONFIRMED':parts.some(p=>p.status==='AWAITING_RISK_ANALYSIS')?'AWAITING_RISK_ANALYSIS':'PENDING');
+ return {[groupVerified]:true,id:first.id,customer:first.customer,externalReference:first.externalReference,
+   billingType:first.billingType,installment:group,value:total/100,netValue:hasNet?net/100:null,
+   status:state,deleted:!reversed&&parts.some(p=>p.deleted)};
+}
+async function bindCheckoutPayment(env,o,p){
+ if(!matchesCheckoutPayment(p,o)||!o.provider_customer_id)throw Error('Checkout payment mismatch');
+ const patch={provider_id:p.id,provider_installment_id:p.installment||null};
+ let rows=await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&status=eq.pending&provider_customer_id=eq.'+encodeURIComponent(o.provider_customer_id),
+   {method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});
+ if(!rows?.length){
+   let row=(await serverDb(env,'orders?select=provider_id,provider_installment_id&id=eq.'+o.id+'&limit=1'))?.[0];
+   if(row?.provider_id!==p.id||row.provider_installment_id!==patch.provider_installment_id)throw Error('Checkout bind mismatch');
+ }
+ Object.assign(o,patch);
+}
+async function lookupUnboundCheckout(env,o){
+ if(o.provider_id)return o.installment_count>1?groupPayment(env,o,o.provider_installment_id,o.provider_id):productionPayment(env,o.provider_id);
+ if(!o.provider_customer_id||o.status!=='pending')return null;
+ let b=await liveAsaas(env,'/payments?limit=100&externalReference='+encodeURIComponent(productionPrefix+o.id));
+ if(!Array.isArray(b.data)||b.hasMore||b.data.length>(o.installment_count||1))throw Error('Ambiguous checkout');
+ if(!b.data.length)return null;
+ let p=b.data[0];
+ if(o.installment_count>1){
+   if(!b.data.every(x=>x.installment===p.installment&&x.customer===o.provider_customer_id))throw Error('Ambiguous group');
+   p=await groupPayment(env,o,p.installment,p.id);
+ }
+ await bindCheckoutPayment(env,o,p);return p;
+}
+// Recover a pending commercial order after a closed browser or a lost provider response. Never repeat a POST.
+async function reconcileStore(env){
+ if(!env.ASAAS_API_KEY||!serverKeyHeaders(env))return;
+ const now=Date.now(),since=new Date(now-48*3600000).toISOString(),before=new Date(now-60000).toISOString();
+ const rows=await serverDb(env,'orders?select='+checkoutOrderFields+'&checkout_token_hash=not.is.null&status=eq.pending&provider_customer_id=not.is.null&checkout_started_at=gt.'+since+'&checkout_started_at=lt.'+before+'&order=checkout_started_at.desc&limit=100');
+ if(!rows?.length)return;
+ const offset=(Math.floor(now/300000)*5)%rows.length;
+ for(let i=0;i<Math.min(rows.length,5);i++){
+   const o=rows[(i+offset)%rows.length];
+   try{const p=await lookupUnboundCheckout(env,o);if(p)await checkoutResult(env,o,p,false,null)}
+   catch{console.warn('Commercial order reconciliation pending')}
+ }
+}
 function verifiedCheckoutStatus(p){if(p.status==='REFUNDED')return 'refunded';if(['CHARGEBACK_REQUESTED','CHARGEBACK_DISPUTE'].includes(p.status))return 'chargeback';if(p.status==='RECEIVED'||p.status==='CONFIRMED'&&p.billingType==='CREDIT_CARD')return 'paid';return null}
 async function checkoutResult(env,o,p,withDetails,ctx){
 if(!p)return {id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method,warning:o.status==='pending'?'Pedido reservado. Aguarde a confirmação da criação; não gere outra cobrança.':null};
@@ -528,6 +618,12 @@ return result
 async function checkoutApi(req,env,url,ctx){
 let op=url.pathname.split('/').pop();
 try{
+if(op==='admin-state'&&req.method==='GET'){
+ const token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
+ if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
+ return json({enabled:publicCheckoutEnabled(env)&&url.origin===new URL(STUDENT_URL).origin,card:directCardEnabled(env),rollout});
+}
+if((op==='order'||op==='card-order'||(op==='config'&&url.searchParams.get('preview')!=='1'&&url.searchParams.get('cardtest')!=='1'))&&url.origin!==new URL(STUDENT_URL).origin)return json({error:'Checkout indisponível.'},404);
 if(op==='preview'&&req.method==='POST'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);let slug=url.searchParams.get('slug')||'';if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);let test=url.searchParams.get('cardtest')==='1';if(test&&slug!=='homologacao-cartao-interna-e1a')return json({error:'Teste inválido.'},400);return json({url:'/checkout/'+slug+(test?'?cardtest=1':'?preview=1')},200,{'Set-Cookie':previewCookie(token)})}
 if(op==='config'&&req.method==='GET'){let slug=url.searchParams.get('slug')||'',preview=url.searchParams.get('preview')==='1';if(url.searchParams.get('cardtest')==='1'){if(url.protocol!=='https:'||slug!=='homologacao-cartao-interna-e1a'||!await admin(checkoutAdminToken(req)))return json({error:'Abra o teste pelo painel administrativo.'},401);let c=await directTestConfig(env);return c?json(c):json({error:'Cobrança de teste não localizada.'},404)}if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);
 if(preview){let token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1];if(!await admin(token))return json({error:'Abra a prévia pelo painel administrativo.'},401)}else if(!publicCheckoutEnabled(env))return json({error:'Este checkout ainda não está publicado.'},404);
@@ -541,7 +637,9 @@ if(['test-card-status','test-card-pay'].includes(op)){
  return await directTestPayment(req,env,ctx,b);
 }
 if(!['order','card-order','status'].includes(op)||req.method!=='POST')return json({error:'Operação desconhecida.'},404);
-if(req.headers.get('Origin')!==url.origin)return json({error:'Origem inválida.'},403);if(op==='card-order'&&(!publicCheckoutEnabled(env)||!directCardEnabled(env)))return json({error:'Recebimento direto de cartão ainda não habilitado.'},503);
+if(url.protocol!=='https:'||req.headers.get('Origin')!==url.origin)return json({error:'Origem inválida.'},403);
+if(req.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json'||Number(req.headers.get('Content-Length'))>12000)return json({error:'Pedido inválido.'},400);
+if(op==='card-order'&&(!publicCheckoutEnabled(env)||!directCardEnabled(env)))return json({error:'Recebimento direto de cartão ainda não habilitado.'},503);
 let raw=await req.text();if(raw.length>12000)return json({error:'Pedido inválido.'},413);let b;try{b=JSON.parse(raw)}catch{return json({error:'Pedido inválido.'},400)}
 if(!uuid.test(b?.id||'')||!checkoutSecret.test(b?.secret||''))return json({error:'Pedido inválido.'},400);
 if(['order','card-order'].includes(op)&&!publicCheckoutEnabled(env))return json({error:'Vendas públicas ainda não habilitadas.'},503);
@@ -550,36 +648,57 @@ if(op==='status'){
  if(!o)return json({error:'Pedido não encontrado.'},404);
  if(['refunded','chargeback','failed'].includes(o.status))return json({id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method});
  if(o.status==='paid')return json({id:o.id,status:o.status,amountCents:o.amount_cents,method:o.payment_method});
- let p=o.provider_id?await productionPayment(env,o.provider_id):await lookupUnboundCheckout(env,o);
+ let p=await lookupUnboundCheckout(env,o);
  return json(await checkoutResult(env,o,p,b.details===true,ctx));
 }
 if(!publicCheckoutEnabled(env))return json({error:'Vendas públicas ainda não habilitadas.'},503);
-if(o){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
+const count=b.installmentCount===undefined?1:b.installmentCount;
+if(!Number.isInteger(count)||count<1||count>12||(count>1&&(b.method!=='card'||b.amountCents<count*500)))return json({error:'Confira a quantidade de parcelas.'},400);
+if(o){if(count!==o.installment_count||b.method!==o.payment_method||b.amountCents!==o.amount_cents)return json({error:'Consulte o pedido original.'},409);let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
 let slug=String(b.slug||''),method=b.method,name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),cpf=String(b.cpf||'').replace(/\D/g,''),phone=String(b.phone||'').replace(/\D/g,'');
 if(b.confirm!==true||slug.length>100||!checkoutSlug.test(slug)||!['pix','card'].includes(method)||name.length<2||name.length>180||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!validCpf(cpf)||!/^\d{10,15}$/.test(phone)||!Number.isSafeInteger(b.amountCents))return json({error:'Confira seus dados e confirme o valor da compra.'},400);
 if((phone.length===12||phone.length===13)&&phone.startsWith('55'))phone=phone.slice(2);
 if((op==='card-order')!==(method==='card'))return json({error:'Selecione a forma de pagamento no checkout atualizado.'},400);
+let problem=checkoutFieldError(b);
+if(problem)return json({field:problem[0],error:problem[1]},400);
 let directCard=method==='card'?parseDirectCard(b,req,email,phone):null;
 if(method==='card'&&(!directCard||!/^\d{10,11}$/.test(phone)))return json({error:'Confira os dados do cartão e endereço do titular.'},400);
-let checkoutRow=(await serverDb(env,'checkouts?select=product_id&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!checkoutRow||[cardTestProduct,'e1a00000-0000-4000-8000-000000000001'].includes(checkoutRow.product_id))return json({error:'Checkout indisponível.'},409);
+let checkoutRow=(await serverDb(env,'checkouts?select=id,offer_id,product_id&sales_enabled=eq.true&status=eq.ready&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!allowedOffer(checkoutRow,b.amountCents))return json({error:'Checkout indisponível.'},409);
 let ipHash=await sha256hex(env.SUPABASE_SERVER_KEY+'|checkout|'+(req.headers.get('CF-Connecting-IP')||'unknown')),secretHash=await sha256hex(b.secret);
-let reserved=await serverDb(env,'rpc/reserve_commercial_checkout',{method:'POST',body:JSON.stringify({p_order:b.id,p_secret_hash:secretHash,p_ip_hash:ipHash,p_slug:slug,p_method:method,p_name:name,p_email:email,p_phone:phone,p_expected:b.amountCents})});
+let reserved=await serverDb(env,'rpc/reserve_store_order',{method:'POST',body:JSON.stringify({p_count:count,p_order:b.id,p_secret_hash:secretHash,p_ip_hash:ipHash,p_slug:slug,p_method:method,p_name:name,p_email:email,p_phone:phone,p_expected:b.amountCents})});
 if(reserved?.error){let errors={price_changed:'O preço mudou. Atualize a página antes de continuar.',pending_order:'Já há um pedido aberto para este e-mail. Consulte o pedido anterior ou aguarde antes de tentar novamente.',rate_limit:'Muitas tentativas. Aguarde alguns minutos.',unavailable:'Checkout indisponível.',conflict:'Pedido divergente.',invalid:'Dados inválidos.'};return json({error:errors[reserved.error]||'Não foi possível reservar o pedido.'},reserved.error==='rate_limit'?429:409)}
-o=await findCheckoutOrder(env,b.id,b.secret);if(!o||reserved?.id!==b.id)throw Error('Order reservation unavailable');
+o=await findCheckoutOrder(env,b.id,b.secret);if(!o||reserved?.id!==b.id||o.amount_cents!==b.amountCents||o.installment_count!==count||o.payment_method!==method)throw Error('Order reservation unavailable');
 if(!reserved.claimed){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
-let ref='victor-customer-'+o.id;
+let ref='victor-customer-'+o.id,stage='customer';
 try{
 let customer=await liveAsaas(env,'/customers',{method:'POST',body:JSON.stringify({name,email,cpfCnpj:cpf,mobilePhone:phone,notificationDisabled:true,externalReference:ref})});
 if(!customerId.test(customer?.id||''))throw Error('Invalid customer');
+stage='bind';
+const claimed=await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&provider_customer_id=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({provider_customer_id:customer.id})});
+if(claimed?.length!==1||claimed[0].provider_customer_id!==customer.id)throw Error('Customer binding failed');
+o.provider_customer_id=customer.id;
 let dueDate=new Date(Date.now()+86400000).toISOString().slice(0,10),description=String(reserved.product_name||'Victor Cursos').slice(0,180);
-let payment={customer:customer.id,billingType:method==='pix'?'PIX':'CREDIT_CARD',value:o.amount_cents/100,dueDate,description,externalReference:productionPrefix+o.id};let p=method==='card'?await directCardPayment(env,'/payments',payment,directCard):await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify(payment)});
+const terms=count===1?{value:o.amount_cents/100}:{installmentCount:count,totalValue:o.amount_cents/100};
+let payment={customer:customer.id,billingType:method==='pix'?'PIX':'CREDIT_CARD',...terms,dueDate,description,externalReference:productionPrefix+o.id};
+stage='submit';
+let p=method==='card'?await directCardPayment(env,'/payments',payment,directCard):await liveAsaas(env,'/payments',{method:'POST',body:JSON.stringify(payment)});
+stage='verify';
+if(p.customer!==customer.id||p.externalReference!==productionPrefix+o.id)throw Error('Unexpected checkout reference');
+if(count>1)p=await groupPayment(env,o,p.installment,p.id);
 if(p.customer!==customer.id||!matchesCheckoutPayment(p,o))throw Error('Unexpected checkout payment');
 await bindCheckoutPayment(env,o,p);return json(await checkoutResult(env,o,p,true,ctx));
-}catch(e){if([400,422].includes(e.httpStatus)){await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&status=eq.pending',{method:'PATCH',body:JSON.stringify({status:'failed'})});return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amount_cents,warning:'A operadora recusou os dados do pedido. Confira seus dados antes de tentar novamente.'})}throw e}
+}catch(e){if(['customer','submit'].includes(stage)&&[400,422].includes(e.httpStatus)){
+const failed=await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&status=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status:'failed'})});
+if(failed?.length!==1)throw Error('Payment status changed');
+return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amount_cents,warning:'A operadora recusou os dados do pedido. Confira seus dados antes de tentar novamente.'})}throw e}
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
 }
 
-export default {async scheduled(event,env,ctx){ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-jCT6JEhgINy73o9B5s1ZWwweeAfI45Gm8bNDYl12XTk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','card-transport-7');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;if(req.method==='GET'&&/^\/checkout\/trfego-descomplicado\/?$/.test(path)){
+  url.pathname='/checkout/trafego-descomplicado';
+  return Response.redirect(url.toString(),302);
+}
+if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-i8g4tbymRhbWGwl6NyXffV8jozCiNH1Jf9p/DyY3ms4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','commercial-97-v1');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
