@@ -26,12 +26,47 @@ select:focus-visible{outline:3px solid #8fa8dd;outline-offset:2px}
  .form .row label{font-size:12px}
 }
 @media(max-width:325px){.form .methods{grid-template-columns:1fr}}
-</style></head><body><header><div><strong>VICTOR<span>.</span> DO TRÁFEGO</strong><small>🔒 Compra segura</small></div></header><main>
+ 
+#mobileTotal{display:none}@media(max-width:730px){#mobileTotal:not([hidden]){display:block;font-weight:650;font-size:13px;margin-bottom:6px;text-align:center}}body{background:#f5f7fa;min-height:100vh}header strong{font-style:italic;font-weight:950}
+header svg,.method svg{width:20px;height:20px;flex:none}
+header svg{width:15px;color:#acf876}
+.panel{box-shadow:0 5px 20px #17243706}
+#terms{margin-bottom:10px}.price{font-variant-numeric:tabular-nums}
+#content .methods{gap:9px}
+#content .method{display:grid!important;grid-template-columns:auto 1fr auto;align-items:center;gap:5px;padding:12px;border-width:1px;min-width:0}
+#content .method[hidden]{display:none!important}
+.method svg{color:#36496b}.method:has(:checked){box-shadow:inset 0 0 0 1px var(--accent)}
+.method input{grid-column:3;grid-row:1;margin:0}.method span{grid-column:1/-1;color:#495d75;font-size:12px;font-weight:500}
+#pixMethod svg{color:#008675}
+.method:only-child,.methods:has([hidden]) .method{grid-column:1/-1}
+.form input[aria-invalid=true]{border-color:#b42318!important}
+.helpError{display:block;color:#ac2514;margin-top:5px;font-weight:500;font-size:12px}
+.helpError:empty,#error:empty,#trust:empty{display:none}
+#trust{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 13px;color:#435571;font-size:12px;padding:10px 0 3px}
+#trust span:before{content:'✓ ';color:#087851;font-weight:800}
+#trust a{color:#125d49}#brands{font-weight:650;letter-spacing:.01em;font-size:12px;color:#516380;margin:6px 0 12px}
+#brands b{font-style:italic;color:#193787}#brands i{display:inline-block;background:#d32a20;border-radius:50%;width:12px;height:12px;box-shadow:7px 0 #ff9900;margin:0 12px 0 10px;vertical-align:middle}
+#submit,.pay .primary,#studentLink{background:#08774d;color:#fff;border-radius:12px;padding:15px;font-weight:750;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+#submit:hover:enabled,#studentLink:hover{background:#065c3c}
+#submit[aria-busy=true]{opacity:.9}
+#payStatus.success:before{content:'✓ ';font-weight:900}
+@media(prefers-reduced-motion:no-preference){.success{animation:confirmIn .35s ease-out}@keyframes confirmIn{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}}
+@media(max-width:730px){
+ main{margin-top:12px;padding-inline:10px}.panel{padding:15px}
+ #content .method{padding:10px 8px;font-size:14px}.form select{font-size:16px}
+ .method svg{width:17px}.method span{font-size:11px}
+ #buyBar{position:sticky;bottom:0;background:white;padding:9px 0 max(8px,env(safe-area-inset-bottom));z-index:2;box-shadow:0 -10px 12px -12px #17345455}
+ .form :is(input,select){scroll-margin-block:70px 110px}
+ .total{font-size:17px}.hero{margin-bottom:12px}
+ #terms{margin-bottom:4px}header>div{gap:6px}header small{font-size:11px}
+}
+@media(max-height:480px){#buyBar{position:static}}
+</style></head><body><header><div><strong>VICTOR<span>.</span> DO TRÁFEGO</strong><small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg> Compra segura</small></div></header><main>
 <p id="loading" class="panel" role="status">Carregando checkout…</p><div id="unavailable" class="panel" hidden><h1>Checkout indisponível</h1><p id="unavailableText"></p></div>
 <div id="content" hidden><img id="banner" class="hero" alt="Apresentação do curso" hidden><div class="grid"><aside class="panel"><h1 id="headline"></h1><p id="subtitle"></p><div class="product"><img id="cover" class="cover" alt="Capa do curso" hidden><div><strong id="product"></strong><p id="offer" class="muted" hidden></p></div></div><div class="price" id="price"></div><div id="terms"></div><button id="summary" type="button" aria-expanded="false" aria-controls="extra">Ver detalhes do curso e suporte</button><div id="extra"><div id="benefitsBox" class="info" hidden><h2>O que você recebe</h2><ul class="benefits" id="benefits"></ul></div><div class="info" id="details"></div><div class="producer" id="producerBox" hidden><img id="portrait" class="portrait" alt="Produtor" hidden><div><strong id="producer"></strong><p id="producerCaption"></p></div></div><div class="support" id="support"></div></div></aside>
 <section class="panel"><div id="previewNotice" class="notice" hidden>Prévia administrativa. Nenhuma cobrança real será criada.</div>
-<form id="form" class="form"><h2>Seus dados</h2><label>Nome completo<input id="name" autocomplete="name" required minlength="2" maxlength="180" placeholder="Seu nome completo"></label><label>E-mail para acesso<input id="email" type="email" autocomplete="email" maxlength="254" required placeholder="seu@email.com"></label><div class="row"><label>CPF<input id="cpf" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00"></label><label>Celular com DDD<input id="phone" type="tel" autocomplete="tel" maxlength="18" required placeholder="(00) 00000-0000"></label></div>
-<div class="section"><h2>Forma de pagamento</h2><div class="methods" id="methods"><label id="pixMethod" class="method"><input type="radio" name="method" value="pix"> Pix</label><label id="cardMethod" class="method"><input type="radio" name="method" value="card"> Cartão de crédito</label></div><p class="muted" id="methodInfo"></p><div id="plan" hidden><label>Parcelas<select id="installments" aria-describedby="rounding" disabled></select></label><p id="rounding" class="muted" aria-live="polite"></p></div><button type="button" class="secondary demo-button" id="demoFill" hidden>Ver preenchimento de exemplo (sem cobrança)</button><p id="demoMessage" class="demo-message" role="status" hidden></p><fieldset class="cardfields" id="cardFields" hidden disabled><legend>Dados do cartão</legend><label>Número do cartão<input id="cardNumber" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="0000 0000 0000 0000" required></label><div class="cardrow"><label>Validade<input id="cardExpiry" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="MM/AA" required></label><label>CVV<input id="cardCvv" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="123" required></label></div><label class="holder-toggle"><input id="sameHolder" type="checkbox" checked><span>Dados do titular iguais aos meus</span></label><fieldset id="otherHolder" class="cardfields" hidden disabled><label>Nome impresso no cartão<input id="cardHolder" autocomplete="off" maxlength="120" placeholder="Nome do titular" required></label><label>CPF do titular<input id="cardCpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required></label><label>E-mail do titular<input id="cardEmail" type="email" autocomplete="off" maxlength="254" required></label><label>Celular do titular<input id="cardPhone" type="tel" autocomplete="off" maxlength="18" required></label></fieldset><p class="billing-title">Endereço de cobrança</p><div class="row"><label>CEP<input id="cardCep" inputmode="numeric" maxlength="9" autocomplete="postal-code" placeholder="00000-000" required></label><label>Número<input id="cardAddress" maxlength="20" autocomplete="off" required placeholder="Número"></label></div><p class="cardhint">Pagamento processado pela Asaas. Não armazenamos número do cartão ou CVV.</p></fieldset></div><div class="total"><span>Total da compra</span><span id="total"></span></div><label class="check"><input id="consent" type="checkbox" required><span>Confirmo a compra e autorizo o processamento dos dados para o pagamento e envio do acesso.</span></label><button id="submit" class="primary">Finalizar compra</button><p id="error" class="error" role="alert"></p></form>
+<form id="form" class="form"><h2>Seus dados</h2><label>Nome completo<input id="name" autocomplete="name" required minlength="2" maxlength="180" placeholder="Seu nome completo"></label><label>E-mail para acesso<input id="email" type="email" autocomplete="email" maxlength="254" required placeholder="seu@email.com"></label><div class="row"><label>CPF<input id="cpf" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00"></label><label>Celular com DDD<input id="phone" type="tel" autocomplete="tel" maxlength="20" required placeholder="(00) 00000-0000"></label></div>
+<div class="section"><h2>Forma de pagamento</h2><div class="methods" id="methods"><label id="pixMethod" class="method"><input type="radio" name="method" value="pix"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3Q12 0 15 3L21 9Q24 12 21 15L15 21Q12 24 9 21L3 15Q0 12 3 9Z M4 8H8L12 12L16 8H20M4 16H8L12 12L16 16H20"/></svg>Pix<span id="pixPrice"></span></label><label id="cardMethod" class="method"><input type="radio" name="method" value="card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10H22M6 15H10"/></svg>Cartão<span id="cardPrice"></span></label></div><p class="muted" id="methodInfo"></p><div id="plan" hidden><label>Parcelas<select id="installments" aria-describedby="rounding" disabled></select></label><p id="rounding" class="muted" aria-live="polite"></p></div><button type="button" class="secondary demo-button" id="demoFill" hidden>Ver preenchimento de exemplo (sem cobrança)</button><p id="demoMessage" class="demo-message" role="status" hidden></p><fieldset class="cardfields" id="cardFields" hidden disabled><legend>Dados do cartão de crédito</legend><div id="brands"><b>VISA</b><i aria-hidden="true"></i> Mastercard</div><label>Número do cartão<input id="cardNumber" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="0000 0000 0000 0000" required></label><div class="cardrow"><label>Validade<input id="cardExpiry" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="MM/AA" required></label><label>CVV<input id="cardCvv" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="123" required></label></div><label class="holder-toggle"><input id="sameHolder" type="checkbox" checked><span>Dados do titular iguais aos meus</span></label><fieldset id="otherHolder" class="cardfields" hidden disabled><label>Nome impresso no cartão<input id="cardHolder" autocomplete="off" maxlength="120" placeholder="Nome do titular" required></label><label>CPF do titular<input id="cardCpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required></label><label>E-mail do titular<input id="cardEmail" type="email" autocomplete="off" maxlength="254" required></label><label>Celular do titular<input id="cardPhone" type="tel" autocomplete="off" maxlength="18" required></label></fieldset><p class="billing-title">Endereço de cobrança</p><div class="row"><label>CEP<input id="cardCep" inputmode="numeric" maxlength="9" autocomplete="postal-code" placeholder="00000-000" required></label><label>Número<input id="cardAddress" maxlength="20" autocomplete="off" required placeholder="Número"></label></div><p class="cardhint">Pagamento processado pela Asaas. Não armazenamos número do cartão ou CVV.</p></fieldset></div><div class="total"><span>Total da compra</span><span id="total"></span></div><label class="check"><input id="consent" type="checkbox" required><span>Confirmo a compra e autorizo o processamento dos dados para o pagamento e envio do acesso.</span></label><div id="buyBar"><div id="mobileTotal" hidden></div><button id="submit" class="primary">Finalizar compra</button></div><div id="trust"></div><p id="error" class="error" role="alert"></p></form>
 <div id="payment" class="pay" hidden><h2 id="payTitle">Aguardando pagamento</h2><p id="payText"></p><div id="payStatus" class="status" role="status"></div><div id="payDetails" class="pay"></div><button id="refresh" class="secondary">Consultar pagamento</button><button id="newOrder" class="secondary" hidden>Voltar aos dados</button><a id="studentLink" href="/aluno/" hidden>Ir para a área do aluno</a></div>
 </section></div></div></main>
 <script>
@@ -42,7 +77,7 @@ function image(id,src){let n=$(id);if(typeof src==='string'&&/^data:image\/jpeg;
 function saveOrder(o){order=o;try{sessionStorage.setItem(storeKey,JSON.stringify(o))}catch{}}
 function getOrder(){try{let o=JSON.parse(sessionStorage.getItem(storeKey)||'null');if(o&&/^[a-f0-9-]{36}$/.test(o.id)&&/^[a-f0-9]{64}$/.test(o.secret))return o}catch{}return null}
 function method(){return document.querySelector('[name=method]:checked')?.value}
-function clearCard(){for(let id of ['cardNumber','cardExpiry','cardCvv','cardHolder','cardCpf','cardEmail','cardPhone','cardCep','cardAddress'])$(id).value='';$('sameHolder').checked=true;syncHolder();$('demoMessage').hidden=true}
+function clearCard(){for(const el of $('cardFields').querySelectorAll('[aria-invalid]')){el.removeAttribute('aria-invalid');$(el.id+'Hint').textContent=''}for(let id of ['cardNumber','cardExpiry','cardCvv','cardHolder','cardCpf','cardEmail','cardPhone','cardCep','cardAddress'])$(id).value='';$('sameHolder').checked=true;syncHolder();$('demoMessage').hidden=true}
 function cardReady(){return !preview&&!!config?.enabled&&!!config?.cardDirectEnabled}
 function syncHolder(){let other=!$('sameHolder').checked;$('otherHolder').hidden=!other;$('otherHolder').disabled=!other||$('cardFields').disabled}
 $('summary').onclick=()=>{
@@ -58,6 +93,12 @@ function fillPlans(c){
  const n=c.allowCard&&!c.cardTest?Math.min(c.maxInstallments||1,12,Math.floor(c.amountCents/500)):1;
  $('installments').replaceChildren();
  for(let i=1;i<=n;i++)$('installments').add(new Option(planLabel(c.amountCents,i),String(i)));
+ $('pixPrice').textContent=money(c.amountCents)+' à vista';
+ $('cardPrice').textContent=n>1?'Até '+n+'x '+(c.amountCents%n?'≈ ':'')+money(Math.round(c.amountCents/n)):money(c.amountCents)+' à vista';
+ const trust=$('trust');trust.replaceChildren();
+ if(c.showSecurity)trust.append(node('span','Pagamento seguro'));
+ if(c.showAccess)trust.append(node('span','Acesso após confirmação'));
+ if(c.showGuarantee&&c.guaranteeDays)trust.append(node('span',c.guaranteeDays+' dias de garantia'));
  $('terms').textContent=(c.allowPix?'Pix':'')+(c.allowCard?(c.allowPix?' ou ':'')+(n>1?'até '+n+'x sem juros no cartão':'Cartão de crédito à vista'):'');
 }
 function updatePlan(){
@@ -67,12 +108,15 @@ function updatePlan(){
  $('rounding').textContent=n===1?'':('Total de '+money(config.amountCents)+' sem juros.'+(config.amountCents%n?' A última parcela ajusta a diferença de centavos.':''));
  $('rounding').hidden=n===1;
  if(visible&&!preview&&cardReady())$('submit').textContent='Pagar '+money(config.amountCents)+(n===1?' à vista':' em '+n+'x');
+ $('mobileTotal').hidden=!visible||n<=1; $('mobileTotal').textContent='Total sem juros · '+money(config.amountCents);
  if(studio){
    $('demoFill').hidden=true;$('previewNotice').hidden=true;
    $('methodInfo').textContent=card?'':'Pague com QR Code ou Pix Copia e Cola.';
    $('submit').textContent=card?'Pagar '+money(config.amountCents)+(visible?(n===1?' à vista':' em '+n+'x'):''):'Gerar Pix de '+money(config.amountCents);
  }
- if(config.buttonLabel&&(studio||(!preview&&config.enabled&&(!card||cardReady()))))$('submit').textContent=config.buttonLabel+' · '+money(config.amountCents);
+ if(card&&visible&&n>1&&(studio||cardReady())){
+   $('submit').textContent=(config.buttonLabel||'Comprar')+' em '+n+'x de '+(config.amountCents%n?'aprox. ':'')+money(Math.round(config.amountCents/n));
+ }else if(config.buttonLabel&&(studio||(!preview&&config.enabled&&(!card||cardReady()))))$('submit').textContent=config.buttonLabel+' · '+money(config.amountCents);
 }
 $('installments').onchange=()=>{$('consent').checked=false;updatePlan()};
 function showMethod(){
@@ -120,6 +164,31 @@ function showFieldError(field,message){
 }
 function getCard(){let expiry=digits('cardExpiry'),same=$('sameHolder').checked;return {number:digits('cardNumber'),holderName:$(same?'name':'cardHolder').value.trim(),expiryMonth:expiry.slice(0,2),expiryYear:expiry.length===4?'20'+expiry.slice(2):'',ccv:$('cardCvv').value,holderCpf:digits(same?'cpf':'cardCpf'),holderEmail:$(same?'email':'cardEmail').value.trim(),holderPhone:digits(same?'phone':'cardPhone'),postalCode:digits('cardCep'),addressNumber:$('cardAddress').value.trim()}}
 $('sameHolder').onchange=syncHolder;
+for(const id of ['phone','cardPhone'])mask(id,d=>{
+ const prefix=(d.length>11||$(id).value.startsWith('+'))&&d.startsWith('55')?'+55 ':'';
+ if(prefix)d=d.slice(2);
+ d=d.slice(0,11);
+ return prefix+(d.length<3?d:'('+d.slice(0,2)+') '+d.slice(2).replace(/^(\d{4,5})(\d{4})$/,'$1-$2'));
+});
+const fieldChecks={
+ name:v=>v.trim().length>=2,cardHolder:v=>v.trim().length>=2,
+ email:v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+ cpf:(v,d)=>validCpf(d),phone:(v,d)=>/^(?:55)?\d{10,11}$/.test(d),
+ cardNumber:(v,d)=>validCardNumber(d),cardCep:(v,d)=>d.length===8,cardCvv:(v,d)=>/^\d{3,4}$/.test(d),
+ cardExpiry:(v,d)=>{const now=new Date(),m=+d.slice(0,2),y=2000+Number(d.slice(2));return d.length===4&&m>=1&&m<=12&&y<=now.getUTCFullYear()+25&&Date.UTC(y,m)>Date.now()}
+};
+Object.assign(fieldChecks,{cardCpf:fieldChecks.cpf,cardPhone:fieldChecks.phone,cardEmail:fieldChecks.email});
+for(const [id,test] of Object.entries(fieldChecks)){
+ const el=$(id),hint=node('small','','helpError');
+ hint.id=id+'Hint';hint.setAttribute('aria-live','polite');el.after(hint);el.setAttribute('aria-describedby',hint.id);
+ function validate(){
+  const bad=el.value&&!test(el.value,digits(id));
+  if(bad)el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');
+  hint.textContent=bad?({cardNumber:'Confira o número do cartão.',cardExpiry:'Confira a validade (MM/AA).',cardCep:'Informe os 8 dígitos do CEP.',cardCvv:'Use 3 ou 4 dígitos.'}[id]||(/cpf/i.test(id)?'Confira o CPF.':/phone/i.test(id)?'Inclua o DDD.':/email/i.test(id)?'Confira o e-mail.':'Confira o nome.')):'';
+ }
+ el.addEventListener('blur',validate);
+ el.addEventListener('input',()=>{if(hint.textContent||id.includes('Cpf')||id==='cpf'||id==='cardCep'||id==='cardExpiry'){if(hint.textContent||digits(id).length>=({cardExpiry:4,cardCep:8}[id]||11))validate()}});
+}
 function mask(id,format){$(id).addEventListener('input',()=>{$(id).value=format(digits(id))})}
 mask('cardNumber',d=>d.slice(0,19).match(/.{1,4}/g)?.join(' ')||'');mask('cardExpiry',d=>d.length>2?d.slice(0,2)+'/'+(d.length===6?d.slice(4):d.slice(2,6)):d);mask('cardCvv',d=>d.slice(0,4));mask('cardCep',d=>d.length>5?d.slice(0,5)+'-'+d.slice(5,8):d);
 for(let id of ['cpf','cardCpf'])mask(id,d=>d.slice(0,11).replace(/^(\d{3})(\d)/,'$1.$2').replace(/^(\d{3}\.\d{3})(\d)/,'$1.$2').replace(/\.(\d{3})(\d)/,'.$1-$2'));
@@ -127,13 +196,13 @@ $('demoFill').onclick=()=>{if(cardReady()||method()!=='card'||!(preview||cardTes
 
 function fill(c){config=c;fillPlans(c);document.title=(c.product||'Checkout')+' | Victor do Tráfego';if(/^#[0-9a-f]{6}$/i.test(c.accent))document.documentElement.style.setProperty('--accent',c.accent);$('headline').textContent=c.headline||c.product;$('subtitle').textContent=c.subtitle||c.description||'';$('subtitle').hidden=!$('subtitle').textContent;$('product').textContent=c.product;if(c.offerName){$('offer').textContent=c.offerName;$('offer').hidden=false}if(c.showCover&&c.cover!==c.banner)image('cover',c.cover);image('banner',c.banner);image('portrait',c.portrait);$('price').textContent=money(c.amountCents);$('total').textContent=money(c.amountCents);let benefits=(c.benefits||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(benefits.length){$('benefitsBox').hidden=false;for(let b of benefits)$('benefits').append(node('li',b))}
 let details=$('details');if(c.showAccess)details.append(node('p',c.accessDays?'Acesso por '+c.accessDays+(c.accessDays===1?' dia após a compra.':' dias após a compra.'):'Acesso sem prazo determinado.'));if(c.showGuarantee&&c.guaranteeDays)details.append(node('p','Garantia de '+c.guaranteeDays+' dias.'));if(c.showSecurity)details.append(node('p','Pagamento processado pela Asaas. Acesso enviado por e-mail após a confirmação.'));details.hidden=!details.children.length;if(c.producer||c.producerCaption||c.portrait){$('producerBox').hidden=false;$('producer').textContent=c.producer||'Victor do Tráfego';$('producerCaption').textContent=c.producerCaption||''}
-if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.supportEmail||'')){let a=node('a','Suporte por e-mail');a.href='mailto:'+c.supportEmail;$('support').append(a)}if(/^[0-9]{10,15}$/.test(c.supportWhatsapp||'')){let a=node('a','Suporte no WhatsApp');let phone=c.supportWhatsapp;if(phone.length===10||phone.length===11)phone='55'+phone;a.href='https://wa.me/'+phone;a.target='_blank';a.rel='noopener noreferrer';$('support').append(a)}
+if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.supportEmail||'')){let a=node('a','Suporte por e-mail');a.href='mailto:'+c.supportEmail;$('support').append(a)}if(/^[0-9]{10,15}$/.test(c.supportWhatsapp||'')){let a=node('a','Suporte no WhatsApp');let phone=c.supportWhatsapp;if(phone.length===10||phone.length===11)phone='55'+phone;a.href='https://wa.me/'+phone;a.target='_blank';a.rel='noopener noreferrer';$('support').append(a);$('trust').append(a.cloneNode(true))}
 $('pixMethod').hidden=!c.allowPix;$('cardMethod').hidden=!c.allowCard;document.querySelector('[name=method][value="'+(c.allowPix?'pix':'card')+'"]').checked=true;$('previewNotice').hidden=!preview&&!cardTest;if(cardTest&&c.enabled){if(c.testEmail){$('email').value=c.testEmail;$('email').readOnly=true;$('email').autocomplete='off'}$('consent').checked=false;$('consent').nextElementSibling.textContent='Autorizo o pagamento real de R$ 10,00 no cartão informado.'}if(cardTest)$('previewNotice').textContent=c.enabled?'Homologação interna: pagamento real de R$ 10,00.':'Teste indisponível. Confira a configuração e o resultado do pedido em Integrações.';$('submit').disabled=!c.enabled;showMethod();$('loading').hidden=true;$('content').hidden=false}
 async function api(op,payload){let r=await fetch('/api/checkout/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json().catch(()=>({}));if(!r.ok){let e=Error(d.error||'Não foi possível consultar o pagamento.');e.httpStatus=r.status;e.field=d.field;throw e;}return d}
 function stopPoll(){clearTimeout(timer);timer=null}let checks=0;function poll(){stopPoll();timer=setTimeout(()=>consult(!$('payDetails').hasChildNodes()),checks++<5?3500:checks<50?10000:60000)}
-function renderPayment(r,include=true){clearCard();$('form').hidden=true;$('payment').hidden=false;$('payStatus').textContent=r.warning|| (r.status==='paid'?'Pagamento confirmado':r.status==='failed'?'Dados recusados':r.status==='refunded'?'Pagamento reembolsado':r.status==='chargeback'?'Pagamento em contestação':'Aguardando confirmação');$('payStatus').className='status'+(r.status==='paid'?' success':'');$('studentLink').hidden=r.status!=='paid';$('refresh').hidden=['paid','failed','refunded','chargeback'].includes(r.status);$('newOrder').hidden=cardTest||r.status!=='failed';
-if(r.status==='paid'){$('summary').setAttribute('aria-expanded','true');$('summary').textContent='Ocultar detalhes';$('payTitle').textContent='Pagamento aprovado!';$('payText').textContent='Seu acesso será enviado para o e-mail informado na compra.';$('payDetails').replaceChildren();stopPoll();return}
-if(['failed','refunded','chargeback'].includes(r.status)){$('payTitle').textContent='Pagamento não concluído';$('payText').textContent='Confira o status do pedido ou fale com o suporte.';$('payDetails').replaceChildren();stopPoll();return}
+function renderPayment(r,include=true){if(!$('form').hidden)requestAnimationFrame(()=>$('payment').scrollIntoView({block:'start'}));clearCard();$('form').hidden=true;$('payment').hidden=false;$('payStatus').textContent=r.warning|| (r.status==='paid'?'Pagamento confirmado':r.status==='failed'?'Dados recusados':r.status==='refunded'?'Pagamento reembolsado':r.status==='chargeback'?'Pagamento em contestação':'Aguardando confirmação');$('payStatus').className='status'+(r.status==='paid'?' success':'');$('studentLink').hidden=r.status!=='paid';$('refresh').hidden=['paid','failed','refunded','chargeback'].includes(r.status);$('newOrder').hidden=cardTest||r.status!=='failed';
+if(r.status==='paid'){$('payment').scrollIntoView({block:'nearest'});$('summary').setAttribute('aria-expanded','true');$('summary').textContent='Ocultar detalhes';$('payTitle').textContent='Pagamento aprovado!';$('payText').textContent='Confira seu e-mail para definir a senha. Se já tem uma senha, acesse o curso abaixo.';$('payDetails').replaceChildren();stopPoll();return}
+if(['failed','refunded','chargeback'].includes(r.status)){$('payTitle').textContent='Pagamento não concluído';$('payText').textContent=r.status==='failed'&&r.method==='card'?'Confira os dados e o limite do cartão. Você pode tentar outro cartão'+(config.allowPix?' ou escolher Pix.':'.'):'Confira o status do pedido ou fale com o suporte.';$('payDetails').replaceChildren();stopPoll();return}
 $('payTitle').textContent=r.method==='card'?(r.providerStatus==='AWAITING_RISK_ANALYSIS'?'Pagamento em análise':['CONFIRMED','RECEIVED'].includes(r.providerStatus)?'Confirmando acesso':'Pagamento pendente'):'Pague com PIX';$('payText').textContent='Valor: '+money(r.amountCents)+'. Seu curso será liberado após a confirmação.';
 if(cardTest&&r.providerStatus){$('payDetails').replaceChildren(node('small','Asaas · '+r.providerStatus+' · Consulta às '+new Date().toLocaleTimeString('pt-BR')))}else if(include){let d=$('payDetails');d.replaceChildren();if(r.qr&&/^[A-Za-z0-9+/=]+$/.test(r.qr)){let img=node('img');img.className='qr';img.alt='QR Code PIX';img.src='data:image/png;base64,'+r.qr;d.append(img)}if(r.payload){let code=node('div',r.payload,'code'),copy=node('button','Copiar código PIX','primary');copy.onclick=async()=>{try{await navigator.clipboard.writeText(r.payload);copy.textContent='Código copiado!'}catch{$('payStatus').textContent='Selecione e copie o código exibido.'}};d.append(code,copy)}}
 poll()}
@@ -167,7 +236,7 @@ $('form').onsubmit=async e=>{
  $('consent').checked=false;showMethod()}
 };
 if(studio){
- document.querySelectorAll('input:not([name=method])').forEach(i=>{i.readOnly=true;i.autocomplete='off'});
+ $('submit').style.opacity='1';document.querySelectorAll('input:not([name=method])').forEach(i=>{i.readOnly=true;i.autocomplete='off'});
  document.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()});
  addEventListener('message',e=>{
    if(e.source!==parent||e.data?.type!=='checkout-draft')return;
