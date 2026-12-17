@@ -779,6 +779,11 @@ let reserved=await serverDb(env,'rpc/reserve_store_order',{method:'POST',body:JS
 if(reserved?.error){let errors={price_changed:'O preço mudou. Atualize a página antes de continuar.',pending_order:'Já há um pedido aberto para este e-mail. Consulte o pedido anterior ou aguarde antes de tentar novamente.',rate_limit:'Muitas tentativas. Aguarde alguns minutos.',unavailable:'Checkout indisponível.',conflict:'Pedido divergente.',invalid:'Dados inválidos.'};return json({error:errors[reserved.error]||'Não foi possível reservar o pedido.'},reserved.error==='rate_limit'?429:409)}
 o=await findCheckoutOrder(env,b.id,b.secret);if(!o||reserved?.id!==b.id||o.amount_cents!==b.amountCents||o.installment_count!==count||o.payment_method!==method)throw Error('Order reservation unavailable');
 if(!reserved.claimed){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
+if(b.metaSource?.ad_id){
+ const safeId=v=>typeof v==='string'&&/^[0-9]{5,24}$/.test(v)?v:null;
+ const source={order_id:o.id,ad_id:safeId(b.metaSource.ad_id),adset_id:safeId(b.metaSource.adset_id),campaign_id:safeId(b.metaSource.campaign_id)};
+ if(source.ad_id)ctx.waitUntil(serverDb(env,'meta_order_source',{method:'POST',body:JSON.stringify(source)}).catch(()=>console.warn('Meta attribution unavailable')));
+}
 let ref='victor-customer-'+o.id,stage='customer';
 try{
 let customer=await liveAsaas(env,'/customers',{method:'POST',body:JSON.stringify({name,email,cpfCnpj:cpf,mobilePhone:phone,notificationDisabled:true,externalReference:ref})});
@@ -824,7 +829,7 @@ async function metaAds(req,env,url){
  const timer=setTimeout(()=>controller.abort(),15000);
  let r,d;
  try{
- r=await fetch(root+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'manual',signal:controller.signal});
+ r=await fetch((path==='byIds'?root.slice(0,root.lastIndexOf('/')+1):root+path)+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'manual',signal:controller.signal});
  if(r.status>=300&&r.status<400)fail('A Meta retornou um redirecionamento bloqueado por segurança.');
  d=await r.json();
  }catch(e){
@@ -838,6 +843,7 @@ async function metaAds(req,env,url){
  if([10,200,294].includes(code))fail('Confira a permissão ads_read e o acesso à conta curso 01.');
  fail('Consulta recusada pela Meta (HTTP '+r.status+(Number.isInteger(code)?', código '+code:'')+').');
  }
+ if(path==='byIds')return params.ids.split(',').map(id=>d?.[id]).filter(item=>item?.id);
  if(!path&&d?.name)return d;
  if(!path||!Array.isArray(d?.data))fail('A Meta retornou dados incompletos.');
  out.push(...d.data);
@@ -856,16 +862,30 @@ async function metaAds(req,env,url){
  const [total,prev,trend,campaign,adset,ad]=await Promise.all([
  report('account'),report('account','',{time_range:JSON.stringify({since:shift(-days),until:shift(-1)})}),
  report('account','',days===1?{breakdowns:'hourly_stats_aggregated_by_advertiser_time_zone',fields:'spend,impressions,inline_link_clicks,actions,action_values'}:{time_increment:'1'}),
- report('campaign',',campaign_id,campaign_name'),report('adset',',campaign_name,adset_id,adset_name'),report('ad',',campaign_name,adset_name,ad_id,ad_name,video_play_actions,video_p50_watched_actions')]);
- const budgets={};
- if(['BRL','USD'].includes(account.currency))await Promise.all(['campaign','adset'].map(async level=>{
- const ids=(level==='campaign'?campaign:adset).slice(0,100).map(a=>a[level+'_id']);
- if(!ids.length)return;
- try{for(const b of await graph('/'+level+'s',{fields:'id,daily_budget,lifetime_budget',limit:'100',filtering:JSON.stringify([{field:'id',operator:'IN',value:ids}])}))if(+b.daily_budget||+b.lifetime_budget)budgets[b.id]={value:(+b.daily_budget||+b.lifetime_budget)/100,daily:!!+b.daily_budget}}catch{}
+ report('campaign',',campaign_id,campaign_name,objective'),report('adset',',campaign_id,campaign_name,adset_id,adset_name,objective'),report('ad',',campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,objective,video_play_actions,video_p50_watched_actions')]);
+ const budgets={},states={},media=[];
+ let paid=null,partial=false;
+ try{
+ const data=await serverDb(env,'rpc/meta_paid_summary',{method:'POST',body:JSON.stringify({start_day:from,end_day:to,zone_name:account.timezone_name})});
+ if(Array.isArray(data))paid=data;
+ }catch{}
+ await Promise.all(Object.entries({campaign,adset,ad}).map(async ([level,rows])=>{
+ const ids=rows.map(r=>r[level+'_id']);
+ for(let i=0;i<ids.length;i+=50){
+ if(i>=500){partial=true;break}
+ const group=ids.slice(i,i+50);
+ try{
+ const info=await graph('byIds',{ids:group.join(','),fields:'id,effective_status,'+(level==='ad'?'creative{thumbnail_url}':'daily_budget,lifetime_budget')});
+ if(info.length<group.length)partial=true;
+ for(const item of info){
+ states[item.id]=item.effective_status;
+ if(level==='ad')media.push([item.id,item.creative?.thumbnail_url||'']);
+ else if(['BRL','USD'].includes(account.currency)&&(+item.daily_budget||+item.lifetime_budget))budgets[item.id]={value:(+item.daily_budget||+item.lifetime_budget)/100,daily:!!+item.daily_budget}
+ }
+ }catch{partial=true;break}
+ }
  }));
- let media=[];
- if(ad.length)try{media=(await graph('/ads',{fields:'id,creative{thumbnail_url}',limit:'100',filtering:JSON.stringify([{field:'id',operator:'IN',value:ad.slice(0,100).map(a=>a.ad_id)}])})).map(a=>[a.id,a.creative?.thumbnail_url||''])}catch{}
- return json({account,budgets,total:total[0]||{},prev:prev[0]||{},trend,campaign,adset,ad,media,updated:Date.now()})
+ return json({account,budgets,states,paid,partial,total:total[0]||{},prev:prev[0]||{},trend,campaign,adset,ad,media,updated:Date.now()})
  }catch(e){return json({error:e?.safeMeta||'Falha ao processar os dados da Meta.'},502)}
  }catch{return json({error:'Não foi possível verificar a sessão.'},503)}
 }
@@ -896,7 +916,7 @@ if(req.method==='GET'&&/^\/checkout\/trfego-descomplicado\/?$/.test(path)){
   url.pathname='/checkout/trafego-descomplicado';
   return Response.redirect(url.toString(),302);
 }
-if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-9ysF+87NuE6dN2/QsogVqGkVAyNtZzR4x3WsYaclV5M='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','commercial-97-v1');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-YYtg9xPE1HYQ7JWgURJhI8ZAsALsSR2M2O81dWCQXxk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','commercial-97-v1');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
