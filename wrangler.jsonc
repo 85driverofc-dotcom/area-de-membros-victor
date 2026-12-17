@@ -1,15 +1,13 @@
 {
   "name": "area-de-membros-victor",
-  "vars": { "STUDENT_CUSTOM_DOMAIN_ENABLED": "true" },
+  "vars": {
+    "STUDENT_CUSTOM_DOMAIN_ENABLED": "true"
+  },
   "compatibility_date": "2026-12-14",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/",
-      "/api/*",
-      "/checkout/*"
-    ]
+    "run_worker_first": true
   },
   "main": "./src/worker.js",
   "r2_buckets": [
@@ -22,5 +20,17 @@
     "crons": [
       "*/5 * * * *"
     ]
-  }
+  },
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    {
+      "pattern": "alunos.victordotrafego.com.br",
+      "custom_domain": true
+    },
+    {
+      "pattern": "checkout.victordotrafego.com.br",
+      "custom_domain": true
+    }
+  ]
 }

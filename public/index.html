@@ -311,7 +311,7 @@ function storeIssue(x){
  if(!checkoutServer.enabled||x.allow_card&&!checkoutServer.card)return 'Confira as credenciais e a ativação dos pagamentos em Integrações.';
  return '';
 }
-const storeUrl=x=>location.origin+'/checkout/'+encodeURIComponent(x.slug);
+const storeUrl=x=>'https://checkout.victordotrafego.com.br/checkout/'+encodeURIComponent(x.slug);
 function saleTools(x){
  if(internalProduct(x.product_id))return '';
  const issue=storeIssue(x),live=x.sales_enabled&&!issue;

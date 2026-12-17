@@ -133,3 +133,11 @@ for(const key of ['value','customer','id','installment','installmentNumber','ext
  state.change=a=>{if(key==='missing')a.pop();else a[1][key]=key==='id'?a[0].id:key==='value'?10:'other'};
  assert.equal((await pay()).code,503);assert.equal(state.events.length,0);assert.equal(state.order.status,'pending');
 });
+test('Checkout próprio preserva campanha e isola rotas internas',async()=>{
+ const origin='https://checkout.victordotrafego.com.br';
+ const get=path=>worker.fetch(new Request(origin+path),{});
+ assert.equal((await get('/?utm_source=meta')).headers.get('location'),origin+'/checkout/trafego-descomplicado?utm_source=meta');
+ assert.equal((await get('/aluno/')).headers.get('location'),'https://alunos.victordotrafego.com.br/aluno/');
+ for(const p of ['/api/checkout/admin-state','/api/checkout/config?preview=1','/api/asaas/production-webhook','/index.html','/api/student/catalog'])assert.equal((await get(p)).status,404);
+ for(const op of ['order','card-order','status'])assert.equal((await worker.fetch(new Request(origin+'/api/checkout/'+op,{method:'POST',headers:{Origin:host}}),{})).status,403);
+});

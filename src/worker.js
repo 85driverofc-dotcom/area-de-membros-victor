@@ -251,6 +251,7 @@ return json({error:'Operação desconhecida.'},404);
 }catch(e){console.error('Sandbox integration failed',e?.name||'Error');return json({error:e.safe?e.message:'Não foi possível concluir a operação Sandbox.'},502)}}
 
 
+const STORE_ORIGIN='https://checkout.victordotrafego.com.br';
 const STUDENT_URL='https://area-de-membros-victor.85driverofc.workers.dev/aluno/';
 
 const emailSender='Victor do Tráfego <acesso@victordotrafego.com.br>';
@@ -731,7 +732,7 @@ if(op==='admin-state'&&req.method==='GET'){
  if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
  return json({enabled:publicCheckoutEnabled(env)&&url.origin===new URL(STUDENT_URL).origin,card:directCardEnabled(env),rollout});
 }
-if((op==='order'||op==='card-order'||(op==='config'&&url.searchParams.get('preview')!=='1'&&url.searchParams.get('cardtest')!=='1'))&&url.origin!==new URL(STUDENT_URL).origin)return json({error:'Checkout indisponível.'},404);
+if((op==='order'||op==='card-order'||(op==='config'&&url.searchParams.get('preview')!=='1'&&url.searchParams.get('cardtest')!=='1'))&&url.origin!==STORE_ORIGIN&&url.origin!==new URL(STUDENT_URL).origin)return json({error:'Checkout indisponível.'},404);
 if(op==='preview'&&req.method==='POST'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);let slug=url.searchParams.get('slug')||'';if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);let test=url.searchParams.get('cardtest')==='1';if(test&&slug!=='homologacao-cartao-interna-e1a')return json({error:'Teste inválido.'},400);return json({url:'/checkout/'+slug+(test?'?cardtest=1':'?preview=1')},200,{'Set-Cookie':previewCookie(token)})}
 if(op==='config'&&req.method==='GET'){let slug=url.searchParams.get('slug')||'',preview=url.searchParams.get('preview')==='1';if(url.searchParams.get('cardtest')==='1'){if(url.protocol!=='https:'||slug!=='homologacao-cartao-interna-e1a'||!await admin(checkoutAdminToken(req)))return json({error:'Abra o teste pelo painel administrativo.'},401);let c=await directTestConfig(env);return c?json(c):json({error:'Cobrança de teste não localizada.'},404)}if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);
 if(preview){let token=req.headers.get('Cookie')?.match(/(?:^|;\s*)victor_checkout_preview=([^;]+)/)?.[1];if(!await admin(token))return json({error:'Abra a prévia pelo painel administrativo.'},401)}else if(!publicCheckoutEnabled(env))return json({error:'Este checkout ainda não está publicado.'},404);
@@ -803,6 +804,18 @@ return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amoun
 }
 
 export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;
+if(url.hostname==='checkout.victordotrafego.com.br'){
+ const deny=()=>new Response(null,{status:404});
+ if(url.origin!==STORE_ORIGIN)return deny();
+ if(path==='/'&&['GET','HEAD'].includes(req.method)){
+  url.pathname='/checkout/trafego-descomplicado';
+  return Response.redirect(url.href,302);
+ }
+ if(path==='/aluno/')return Response.redirect('https://alunos.victordotrafego.com.br/aluno/',302);
+ if(url.searchParams.has('cardtest')||url.searchParams.has('preview'))return deny();
+ if(!/^[/]api[/]checkout[/](config|order|card-order|status)$/.test(path)&&
+    !/^[/]checkout[/][a-z0-9]+(?:-[a-z0-9]+)*[/]?$/.test(path))return deny();
+}
 if(url.hostname==='alunos.victordotrafego.com.br'){
  if(path==='/'){url.pathname='/aluno/';return Response.redirect(url.toString(),302)}
  if(!path.startsWith('/api/student/')&&!['/aluno','/aluno/','/aluno/index.html'].includes(path))return new Response(null,{status:404});
