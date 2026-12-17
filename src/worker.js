@@ -804,7 +804,57 @@ return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amoun
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
 }
 
+async function metaAds(req,env,url){
+ if(url.origin!==ADMIN_ORIGIN||req.method!=='GET')return json({},404);
+ try{
+ if(!await admin(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]))return json({error:'Acesso administrativo necessário.'},403);
+ const key=env.META_ADS_TOKEN;
+ if(!key)return json({error:'Conexão pendente. Configure META_ADS_TOKEN no Worker para consultar a conta curso 01.'},503);
+ const from=url.searchParams.get('from'),to=url.searchParams.get('to');
+ const valid=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+ const days=(Date.parse(to)-Date.parse(from))/86400000+1;
+ if(!valid(from)||!valid(to)||days<1||days>90)return json({error:'Selecione de 1 a 90 dias.'},400);
+ const root='https://graph.facebook.com/v25.0/act_1450112263228381';
+ let problem='A Meta não respondeu. Tente novamente.';
+ async function graph(path,params){
+ const out=[];
+ for(let i=0;i<12;i++){
+ const r=await fetch(root+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(15000)});
+ const d=await r.json();
+ if(!r.ok||d.error){problem=d.error?.code===190?'Token inválido ou expirado. Atualize META_ADS_TOKEN.':r.status===429||[4,17,80004].includes(d.error?.code)?'Limite da Meta atingido. Tente novamente mais tarde.':'Confira a permissão ads_read e o acesso à conta curso 01.';throw Error()}
+ if(!path)return d;
+ out.push(...d.data);
+ if(!d.paging?.next)return out;
+ if(!d.paging.cursors?.after)break;
+ params.after=d.paging.cursors.after
+ }
+ problem='Relatório grande demais. Reduza o período.';throw Error()
+ }
+ const shift=n=>new Date(Date.parse(from)+n*86400000).toISOString().slice(0,10);
+ const fields='spend,impressions,reach,clicks,inline_link_clicks,actions,action_values';
+ const report=(level,extra='',opts={})=>graph('/insights',{level,fields:fields+extra,limit:'500',time_range:JSON.stringify({since:from,until:to}),...opts});
+ try{
+ const account=await graph('',{fields:'name,currency,timezone_name'});
+ if(url.searchParams.has('test'))return json({account});
+ const [total,prev,trend,campaign,adset,ad]=await Promise.all([
+ report('account'),report('account','',{time_range:JSON.stringify({since:shift(-days),until:shift(-1)})}),
+ report('account','',days===1?{breakdowns:'hourly_stats_aggregated_by_advertiser_time_zone',fields:'spend,impressions,inline_link_clicks,actions,action_values'}:{time_increment:'1'}),
+ report('campaign',',campaign_id,campaign_name'),report('adset',',campaign_name,adset_id,adset_name'),report('ad',',campaign_name,adset_name,ad_id,ad_name,video_play_actions,video_p50_watched_actions')]);
+ const budgets={};
+ if(account.currency==='BRL')await Promise.all(['campaign','adset'].map(async level=>{
+ const ids=(level==='campaign'?campaign:adset).slice(0,100).map(a=>a[level+'_id']);
+ if(!ids.length)return;
+ try{for(const b of await graph('/'+level+'s',{fields:'id,daily_budget,lifetime_budget',limit:'100',filtering:JSON.stringify([{field:'id',operator:'IN',value:ids}])}))if(+b.daily_budget||+b.lifetime_budget)budgets[b.id]={value:(+b.daily_budget||+b.lifetime_budget)/100,daily:!!+b.daily_budget}}catch{}
+ }));
+ let media=[];
+ if(ad.length)try{media=(await graph('/ads',{fields:'id,creative{thumbnail_url}',limit:'100',filtering:JSON.stringify([{field:'id',operator:'IN',value:ad.slice(0,100).map(a=>a.ad_id)}])})).map(a=>[a.id,a.creative?.thumbnail_url||''])}catch{}
+ return json({account,budgets,total:total[0]||{},prev:prev[0]||{},trend,campaign,adset,ad,media,updated:Date.now()})
+ }catch{return json({error:problem},502)}
+ }catch{return json({error:'Não foi possível verificar a sessão.'},503)}
+}
+
 export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;
+if(path==='/api/meta-ads')return metaAds(req,env,url);
 if(url.origin===ADMIN_ORIGIN){
  if(path.startsWith('/aluno')||path.startsWith('/api/student/')||path.startsWith('/api/asaas/')&&path!=='/api/asaas/production-status')return new Response(null,{status:404});
  if(path.startsWith('/checkout/')&&!url.searchParams.has('preview')&&!url.searchParams.has('cardtest')&&['GET','HEAD'].includes(req.method))return Response.redirect(STORE_ORIGIN+path+url.search,302);

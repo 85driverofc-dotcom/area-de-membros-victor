@@ -85,7 +85,23 @@
 .asaasRow [data-state=ok]{color:#77e6ad}
 .asaasRow [data-state=error]{color:#ff9898}
 @media(max-width:540px){.asaasRow button{width:100%}}
-</style><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22b%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2368a5ff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23245fe8%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2220%22%20fill%3D%22url(%23b)%22%2F%3E%3Cpath%20d%3D%22M15%2016h9l8%2023%208-23h9L36%2049h-8z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E"></head><body>
+</style><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22b%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2368a5ff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23245fe8%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2220%22%20fill%3D%22url(%23b)%22%2F%3E%3Cpath%20d%3D%22M15%2016h9l8%2023%208-23h9L36%2049h-8z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E"><style>
+.metaAds{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.metaAds .card{padding:18px;min-width:0;overflow-wrap:anywhere}
+.metaAds small,.metaAds p{color:#aebed5;line-height:1.6}
+.maTabs,.maRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.maRow{justify-content:space-between;padding:6px 0;font-size:14px}
+.maTabs button,.maTabs input{width:auto;padding:9px 13px;font-size:13px}
+.maTabs button[aria-pressed=true]{background:#193862;color:#c2dfff;border-color:#4683ed}
+.metaAds>.maTabs:first-child{border-bottom:1px solid var(--border);gap:5px}
+.metaAds>.maTabs:first-child button{border:0;border-radius:0;border-bottom:3px solid transparent;background:none;padding:12px;font-size:15px}
+.metaAds>.maTabs:first-child [aria-pressed=true]{color:#80b7ff;border-color:#458cff}
+.maGrid,.maCharts{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.maCharts{grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}
+.metaAds h2{margin:9px 0;font-size:23px}.metaAds summary{cursor:pointer;margin-bottom:9px}
+.metaAds .tablewrap{overflow:auto}.metaAds td{min-width:105px}.metaAds td:first-child{min-width:185px}
+@media(max-width:570px){.maGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metaAds .card{padding:12px}.metaAds h2{font-size:17px}.metaAds>.maTabs:first-child button{font-size:13px;padding:8px}}
+</style></head><body>
 <section id="auth" class="auth"><form id="login" class="login"><div class="brand">VICTOR<span>.</span> ADMIN</div><div><h1>Acesso administrativo</h1><p class="muted">Entre para gerenciar seu negócio digital.</p></div><label>E-mail<input type="email" name="email" autocomplete="username" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar</button><button type="button" hidden data-install>Instalar Victor Admin</button><p id="loginMessage" class="error" role="alert"></p></form></section>
 <div class="shell" id="shell" hidden><button class="overlay" id="overlay" aria-label="Fechar menu"></button><aside id="sidebar"><div class="brandline"><div class="brandmark">V</div><div class="brandname">VICTOR<small>ADMIN</small></div><button class="collapse" id="collapse" aria-label="Recolher menu" title="Recolher menu">‹</button></div><nav class="nav" id="nav"></nav><div class="navfoot"><button type="button" hidden data-install title="Instalar Victor Admin" aria-label="Instalar Victor Admin">↓ <span class="logoutlabel">Instalar aplicativo</span></button><small id="account"></small><button id="logout" title="Sair da conta">↪ <span class="logoutlabel">Sair da conta</span></button></div></aside><main><div class="topbar"><div class="headcontrols" style="width:auto"><button class="mobile" id="menu" aria-label="Abrir menu" aria-expanded="false">☰</button><span class="crumb">Painel administrativo <span style="margin:0 6px">/</span> <span id="crumbPage">Dashboard</span></span></div><div class="profile"><div class="avatar">V</div><div class="profiletext"><strong>Victor</strong><small>Administrador</small></div></div></div><div class="head"><div><h1 id="heading">Dashboard</h1><p class="subtitle" id="subtitle"></p></div><div class="headcontrols" id="headActions"></div></div><p id="message" role="status" hidden></p><section id="content" class="stack"></section></main></div>
 <dialog id="editor"><form id="editForm"><h2 id="editorTitle"></h2><div id="fields" class="formgrid"></div><div class="actions"><button type="button" id="cancel">Cancelar</button><button type="submit" class="primary">Salvar</button></div><p id="editMessage" class="error" role="alert"></p></form></dialog>
@@ -143,8 +159,9 @@ $('logout').onclick=async()=>{try{await fetch('/api/content/preview-clear',{meth
 $('menu').onclick=()=>{let open=$('sidebar').classList.toggle('open');$('overlay').classList.toggle('show',open);$('menu').setAttribute('aria-expanded',String(open))};$('overlay').onclick=closeMenu;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});$('collapse').onclick=()=>{let compact=$('shell').classList.toggle('compact');$('collapse').textContent=compact?'›':'‹';$('collapse').title=compact?'Expandir menu':'Recolher menu';$('collapse').setAttribute('aria-label',$('collapse').title)};
 function notify(text,error=false){$('message').hidden=!text;$('message').className='status'+(error?' error':'');$('message').textContent=text}
 async function refresh(){checkoutServer=null;let g=++generation;renderNav();$('content').innerHTML='<div class="metrics" role="status" aria-label="Carregando informações">'+Array.from({length:4},()=>'<div class="skeleton"></div>').join('')+'</div>';notify('');try{let [products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts]=await Promise.all(['products','students','orders','expenses','product_offers','course_modules','course_lessons','lesson_materials','enrollments','checkouts'].map(read));if(g!==generation)return;data={products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts};render()}catch(e){if(g!==generation)return;notify(e.message,true);$('content').innerHTML='<div class="card empty">Dados indisponíveis. <button id="retry">Tentar novamente</button></div>';$('retry').onclick=refresh}}
-const groups=[['Visão geral',[0,1,6]],['Operação',[2,3,4,5]],['Crescimento',[7,8]],['Sistema',[9]]];
+const groups=[['Visão geral',[0,1,6]],['Operação',[2,3,4,5]],['Crescimento',[10,7,8]],['Sistema',[9]]];
 const subtitles=['Acompanhe os números e a evolução da sua operação.','Consulte pedidos e acompanhe seus status.','Gerencie seus cursos e produtos digitais.','Gerencie suas páginas de pagamento.','Organize os conteúdos dos seus cursos.','Acompanhe a base de alunos.','Controle receitas, taxas e despesas registradas.','Gerencie a comunicação com clientes e alunos.','','Gerencie as preferências da plataforma.'];
+pages.push('Meta Ads');subtitles.push('Acompanhe o investimento e o desempenho dos anúncios.');paths.push('M12 12C9 7 8 5 6 5C2 5 0 19 5 19C10 19 14 5 18 5C22 5 24 19 19 19C16 19 14 15 12 12Z');
 function go(p){if(p!==page||p==='Produtos')selectedProduct=null;if(p!==page||p==='Alunos')studentId=null;page=p;closeMenu();notify('');renderNav();render()}
 function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[i]+'"/></svg>'}
 function renderNav(){$('heading').textContent=page;$('crumbPage').textContent=page;$('subtitle').textContent=subtitles[pages.indexOf(page)];$('nav').innerHTML=groups.map(([g,ids])=>'<div class="navgroup">'+g+'</div>'+ids.map(i=>'<button data-page="'+i+'" title="'+pages[i]+'" aria-label="'+pages[i]+'" '+(pages[i]===page?'aria-current="page"':'')+' class="'+(pages[i]===page?'active':'')+'">'+svgIcon(i)+'<span class="navlabel">'+pages[i]+'</span></button>').join('')).join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(pages[+b.dataset.page]))}
@@ -158,6 +175,94 @@ function previousBounds(){let b=bounds();if(!b)return null;let n=Math.round((Dat
 function filterControl(){let el=$('headActions');el.innerHTML='<div class="filterwrap"><select id="period" aria-label="Período"><option value="today">Hoje</option><option value="7">Últimos 7 dias</option><option value="month">Este mês</option><option value="all">Todo o período</option><option value="custom">Personalizado</option></select>'+(period==='custom'?'<form id="range" class="rangebox"><input type="date" name="start" aria-label="Data inicial" required value="'+esc(customStart)+'"><input type="date" name="end" aria-label="Data final" required value="'+esc(customEnd)+'"><button type="submit">Aplicar</button></form>':'')+'</div><button id="refreshData" title="Atualizar dados" aria-label="Atualizar dados">↻</button>';$('period').value=period;$('period').onchange=e=>{period=e.target.value;if(period==='custom'&&!customStart){customStart=today().slice(0,7)+'-01';customEnd=today()}render()};$('refreshData').onclick=refresh;if($('range'))$('range').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(f.get('start')>f.get('end')){notify('A data inicial deve ser anterior ou igual à final.',true);return}customStart=f.get('start');customEnd=f.get('end');notify('');render()}}
 const sum=(a,k)=>a.reduce((s,r)=>s+(Number(r[k])||0),0);
 function table(headers,rows,empty){return '<div class="card tablewrap">'+(rows.length?'<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">'+empty+'</div>')+'</div>'}
+function renderMetaAds(c){
+ const tabs=['Visão geral','Campanhas','Criativos','Insights','Configurações'],levels=['campaign','adset','ad'];
+ const day=today(),back=n=>new Date(Date.parse(day)-86400000*n).toISOString().slice(0,10);
+ let tab=0,level=0,sort='spend',report=null,error='',loading=false,seq=0,paused=sessionStorage.getItem('metaPaused')==='1',from=back(6),to=day,period=2,connected=false;
+ const host=document.createElement('div');host.className='metaAds';c.replaceChildren(host);
+ const button=(s,k,i,on)=>'<button data-'+k+'="'+i+'" aria-pressed="'+on+'">'+s+'</button>';
+ const decimal=(v,n=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:n}),cash=v=>Number.isFinite(v)?v.toLocaleString('pt-BR',{style:'currency',currency:report?.account.currency||'BRL'}):'—';
+ function metrics(r){
+ const action=(key,field='actions')=>Number(r[field]?.find(a=>a.action_type===key)?.value||0);
+ const spend=+r.spend||0,imp=+r.impressions||0,link=+r.inline_link_clicks||0,reach=+r.reach||0,sales=action('purchase'),value=action('purchase','action_values');
+ return {spend,imp,link,reach,sales,value,clicks:+r.clicks||0,ctr:imp?link*100/imp:null,cpc:link?spend/link:null,cpm:imp?spend*1000/imp:null,freq:reach?imp/reach:null,cpa:sales?spend/sales:null,roas:spend?value/spend:null,result:value-spend,views:action('landing_page_view'),starts:action('initiate_checkout')}
+ }
+ const labels={spend:'Investimento',imp:'Impressões',reach:'Alcance',link:'Cliques no link',ctr:'CTR do link',cpc:'CPC do link',clicks:'Cliques totais',freq:'Frequência',cpm:'CPM',sales:'Compras Meta',value:'Valor atribuído',cpa:'CPA',roas:'ROAS',result:'Valor menos mídia',views:'Visitas à página',starts:'Inícios de checkout'};
+ const fmt=(k,v)=>v==null?'—':['spend','cpa','cpm','cpc','value','result'].includes(k)?cash(v):decimal(v)+(k==='ctr'?'%':k==='roas'?'x':'');
+ let columns=['spend','reach','link','ctr','cpc','sales','cpa','roas'];
+ function overview(){
+ const now=metrics(report.total),before=metrics(report.prev);
+ let html='<div class="maGrid">'+['spend','imp','reach','link','ctr','cpc','sales','value','result','cpa','roas','cpm'].map(k=>{
+ let a=now[k],b=before[k],diff=a!=null&&b?(a-b)*100/Math.abs(b):null;
+ return '<div class="card"><small>'+labels[k]+'</small><h2>'+fmt(k,a)+'</h2><small>'+(diff==null?'Anterior · '+fmt(k,b):(diff>0?'+':'')+decimal(diff,1)+'% vs. anterior')+'</small></div>'
+ }).join('')+'</div>';
+ const hourly=from===to,rows=report.trend.map(r=>({label:hourly?String(r.hourly_stats_aggregated_by_advertiser_time_zone||'').slice(0,2)+'h':r.date_start.slice(5).split('-').reverse().join('/'),...metrics(r)}));
+ function chart(keys){
+ const colors=['#639cff','#82e8ca'],vals=rows.flatMap(r=>keys.map(k=>r[k]??0)),min=Math.min(0,...vals),max=Math.max(0,...vals),y=v=>118-104*(v-min)/(max-min||1),x=i=>18+360*(i+.5)/rows.length;
+ let graph='<path d="M8 '+y(0)+' H392" stroke="#445875"/>';
+ keys.forEach((k,j)=>{let last=null;rows.forEach((r,i)=>{
+ if(r[k]==null){last=null;return}
+ const X=x(i),Y=y(r[k]),color=k==='result'?(r[k]<0?'#ff8694':'#82e8ca'):colors[j];
+ const tip='<title>'+esc(r.label+' · '+labels[k]+' '+fmt(k,r[k]))+'</title>';
+ if(k==='result')graph+='<rect x="'+(X-120/rows.length)+'" y="'+Math.min(Y,y(0))+'" width="'+240/rows.length+'" height="'+Math.abs(Y-y(0))+'" fill="'+color+'">'+tip+'</rect>';
+ else{if(last)graph+='<path stroke="'+color+'" stroke-width="2" d="M'+last+' L'+X+' '+Y+'"/>';graph+='<circle cx="'+X+'" cy="'+Y+'" r="3" fill="'+color+'">'+tip+'</circle>'}
+ last=X+' '+Y
+ })});
+ return '<div class="card">'+keys.map((k,i)=>'<b style="color:'+colors[i]+'">'+labels[k]+'</b>').join(' · ')+(vals.some(v=>v!==0)?'<p>'+fmt(keys[0],min)+' — '+fmt(keys[0],max)+'</p><svg viewBox="0 0 410 132" width="100%">'+graph+'</svg><div class="maRow">'+esc(rows[0].label)+'<span>'+esc(rows.at(-1).label)+'</span></div>':'<p>Sem variação para exibir.</p>')+'</div>'
+ }
+ html+='<div class="maCharts">'+[['spend','value'],['result'],['cpa'],['roas']].map(chart).join('')+'</div>';
+ let prev=null;
+ return html+'<div class="card"><h2>Funil da Meta</h2>'+['imp','link','views','starts','sales'].map(k=>{let n=now[k],rate=prev?decimal(n*100/prev)+'%':'—';prev=n;return '<div class="maRow"><span>'+labels[k]+'</span><b>'+decimal(n)+' · '+rate+'</b></div>'}).join('')+'<small>Percentual sobre a etapa anterior. Eventos podem ter atribuições diferentes.</small></div>'
+ }
+ function campaigns(){
+ const type=levels[level];
+ return '<div class="maTabs">'+['Campanhas','Conjuntos','Anúncios'].map((s,i)=>button(s,'level',i,level===i)).join('')+'</div><details><summary>Personalizar colunas</summary><div class="maTabs">'+Object.keys(labels).map(k=>button(labels[k],'col',k,columns.includes(k))).join('')+'</div></details>'+table(['Nome',...(level<2?['Orçamento atual']:[]),...columns.map(k=>labels[k])],report[type].map(r=>{let m=metrics(r),budget=report.budgets?.[r[type+'_id']];return [esc(r[type+'_name'])+'<br><small>'+esc([level>0?r.campaign_name:'',level===2?r.adset_name:''].filter(Boolean).join(' · '))+'</small>',...(level<2?[budget?cash(budget.value)+(budget.daily?' / dia':' total'):'—']:[]),...columns.map(k=>fmt(k,m[k]))]}),'Sem entrega no período.')
+ }
+ function creatives(){
+ const photos=new Map(report.media);
+ return '<div class="maTabs">'+['spend','roas','cpa','sales','ctr'].map(k=>button(labels[k],'sort',k,sort===k)).join('')+'</div><div class="maGrid">'+report.ad.map(r=>({...metrics(r),r})).sort((a,b)=>a[sort]==null?1:b[sort]==null?-1:(a[sort]-b[sort])*(sort==='cpa'?1:-1)).map((m,i)=>{
+ let img=photos.get(m.r.ad_id),plays=Number(m.r.video_play_actions?.[0]?.value),half=Number(m.r.video_p50_watched_actions?.[0]?.value);
+ return '<div class="card">'+(/^https:\/\/[a-z0-9.-]+\.(fbcdn.net|facebook.com)\//i.test(img)?'<img loading="lazy" referrerpolicy="no-referrer" width="64" alt="" src="'+esc(img)+'">':'')+'<h3>'+(i+1)+'. '+esc(m.r.ad_name)+'</h3><small>'+esc(m.r.campaign_name)+'</small>'+(plays&&Number.isFinite(half)?'<p>Chegaram à metade · '+decimal(100*half/plays)+'%</p>':'')+['spend','sales','ctr','cpa','roas','result'].map(k=>'<div class="maRow">'+labels[k]+'<b>'+fmt(k,m[k])+'</b></div>').join('')+'</div>'}).join('')+'</div>'
+ }
+ function insights(){
+ const m=metrics(report.total),p=metrics(report.prev),notes=[];
+ if(p.ctr&&m.ctr!=null&&m.ctr<p.ctr*.8&&m.freq>p.freq)notes.push('A frequência subiu e o CTR caiu mais de 20% em relação ao período anterior. Revise os criativos.');
+ for(const a of report.ad){const v=metrics(a);
+ if(v.sales>=5&&v.cpa<m.cpa*.8)notes.push(a.ad_name+' · '+v.sales+' compras com CPA de '+cash(v.cpa)+', mais de 20% abaixo da média.');
+ if(v.spend>0&&!v.sales&&v.spend>=m.spend*.1)notes.push(a.ad_name+' · '+cash(v.spend)+' sem compras atribuídas. Confira o rastreamento antes de alterar a campanha.')}
+ return (notes.length?notes:['Nenhum alerta com os dados disponíveis.']).map(n=>'<div class="card">'+esc(n)+'</div>').join('')
+ }
+ function paint(){
+ host.innerHTML='<div class="maTabs">'+tabs.map((s,i)=>button(s,'tab',i,tab===i)).join('')+'</div><div class="maRow"><strong>curso 01 · '+(paused?'Pausado neste painel':loading?'Consultando…':connected?'Conectado':'Conexão pendente')+'</strong><small>'+(report?'Consulta às '+new Date(report.updated).toLocaleTimeString('pt-BR')+' · '+esc(report.account.timezone_name):'Somente leitura')+'</small></div>'+
+ (tab===4?'<div class="card"><h2>Conta de anúncios</h2><p>curso 01 · 1450112263228381</p><p>Meta Marketing API · ads_read</p><p>Pixel e API de Conversões · integração pendente</p><p>Configure o segredo META_ADS_TOKEN no Worker area-de-membros-victor. Para revogar o acesso, remova o segredo na Cloudflare.</p><div class="maTabs"><button id="maTest">Testar conexão</button><button id="maStop">Desconectar nesta sessão</button></div></div>':
+ '<div class="maTabs">'+['Hoje','Ontem','Últimos 7 dias','Este mês','Personalizado'].map((s,i)=>button(s,'period',i,i===period)).join('')+(period===4?'<input aria-label="Início" type="date" id="maFrom" value="'+from+'"><input aria-label="Fim" type="date" id="maTo" value="'+to+'">':'')+'<button class="primary" id="maRefresh">Atualizar</button></div>')+
+ (error?'<div class="card" role="alert">'+esc(error)+'</div>':loading?'<p role="status">Consultando a Meta…</p>':tab===4?'':!report?'<p>Atualize para carregar os indicadores.</p>':!report.total.impressions?'<div class="card">Sem entrega no período.</div>':'<small>Compras e valores atribuídos pela Meta. O resultado desconta apenas a mídia. Vendas próprias ainda não vinculadas.</small>'+[overview,campaigns,creatives,insights][tab]())
+ }
+ async function load(test=false){
+ const id=++seq;sessionStorage.removeItem('metaPaused');paused=false;loading=true;error='';report=null;paint();
+ try{
+ const res=await fetch('/api/meta-ads?from='+from+'&to='+to+(test?'&test=1':''),{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+ const d=await res.json();if(id!==seq||!host.isConnected)return;
+ if(!res.ok){error=d.error;connected=false}else{connected=true;if(!test)report=d}
+ }catch{if(id===seq){connected=false;error='Falha de conexão. Tente novamente.'}}
+ finally{if(id===seq&&host.isConnected){loading=false;paint()}}
+ }
+ host.onchange=e=>{if(e.target.id==='maFrom')from=e.target.value;if(e.target.id==='maTo')to=e.target.value};
+ host.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.tab!=null){tab=+d.tab;if(tab!==4&&connected&&!report&&!loading)return load()}
+ if(d.level!=null)level=+d.level;
+ if(d.col)columns=columns.includes(d.col)?columns.filter(k=>k!==d.col):columns.concat(d.col);
+ if(d.sort)sort=d.sort;
+ if(d.period!=null){period=+d.period;if(period<4){from=[day,back(1),back(6),day.slice(0,8)+'01'][period];to=period===1?from:day;return load()}}
+ if(b.id==='maRefresh'){if(period===4){from=$('maFrom').value;to=$('maTo').value}return load()}
+ if(b.id==='maTest')return load(true);
+ if(b.id==='maStop'){seq++;sessionStorage.setItem('metaPaused','1');paused=true;loading=connected=false;report=null;error=''}
+ paint();if(d.col)host.querySelector('details').open=true
+ };
+ if(paused)paint();else load()
+}
+
 function render(){if(!data.products)return;$('headActions').innerHTML='';let c=$('content'),paid=data.orders.filter(o=>o.status==='paid'&&included(o.paid_at)),gross=sum(paid,'amount_cents'),fees=sum(paid,'fee_cents'),expenses=data.expenses.filter(e=>included(e.expense_date)),cost=sum(expenses,'amount_cents'),ads=sum(expenses.filter(e=>e.category==='anuncios'),'amount_cents'),net=gross-fees-cost;
 if(page==='Dashboard'||page==='Financeiro')filterControl();
 if(page==='Dashboard'){renderDashboard(c,{paid,gross,fees,expenses,cost,ads,net});return}
@@ -167,6 +272,7 @@ if(page==='Financeiro'){c.innerHTML='<div class="metrics">'+[['Receita aprovada'
 if(page==='Vendas'){let labels={pending:'Pendente',paid:'Aprovada',failed:'Recusada',refunded:'Reembolsada',chargeback:'Contestada'};c.innerHTML=table(['Data','Produto','Aluno','Valor','Status'],data.orders.map(o=>[date(o.created_at),esc(data.products.find(p=>p.id===o.product_id)?.name||'—'),esc(data.students.find(s=>s.id===o.student_id)?.name||'—'),money(o.amount_cents),esc(labels[o.status])]),'Nenhuma venda registrada. Checkout ainda não integrado.');return}
 if(page==='Alunos'){renderStudents(c);return}
 if(page==='Checkouts'){renderCheckouts(c);return}
+if(page==='Meta Ads'){renderMetaAds(c);return}
 if(page==='Integrações'){renderIntegrations(c);return}
 let desc={'Checkouts':'Criação de checkout, ofertas e pagamentos será implementada na próxima etapa.','Área de membros':'Gerenciamento de módulos, aulas e armazenamento privado ainda não integrado.','Automações':'Envio de e-mails e recuperação de vendas ainda não ativados.','Integrações':'Asaas, UTMify, Meta Ads e Cloudflare R2 aguardam configuração.','Configurações':'Configuração de marca e administração de contas será disponibilizada posteriormente.'};c.innerHTML='<div class="card"><span class="pill">Em desenvolvimento</span><div class="empty">'+esc(desc[page])+'</div></div>'}
 
