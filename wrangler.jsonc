@@ -1,5 +1,6 @@
 {
   "name": "area-de-membros-victor",
+  "vars": { "STUDENT_CUSTOM_DOMAIN_ENABLED": "true" },
   "compatibility_date": "2026-12-14",
   "assets": {
     "directory": "./public",
