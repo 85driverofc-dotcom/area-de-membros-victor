@@ -1,0 +1,1 @@
+alter table public.checkouts add column if not exists button_label varchar(42) not null default '';

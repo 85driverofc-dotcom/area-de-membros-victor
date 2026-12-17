@@ -35,7 +35,7 @@ select:focus-visible{outline:3px solid #8fa8dd;outline-offset:2px}
 <div id="payment" class="pay" hidden><h2 id="payTitle">Aguardando pagamento</h2><p id="payText"></p><div id="payStatus" class="status" role="status"></div><div id="payDetails" class="pay"></div><button id="refresh" class="secondary">Consultar pagamento</button><button id="newOrder" class="secondary" hidden>Voltar aos dados</button><a id="studentLink" href="/aluno/" hidden>Ir para a área do aluno</a></div>
 </section></div></div></main>
 <script>
-'use strict';const $=id=>document.getElementById(id),slug=location.pathname.split('/').filter(Boolean)[1]||'',preview=new URLSearchParams(location.search).get('preview')==='1',cardTest=new URLSearchParams(location.search).get('cardtest')==='1',storeKey='victor_checkout_order_'+slug;let config=null,order=null,timer=null,busy=false;
+'use strict';const studio=location.protocol==='about:'&&window!==parent;const $=id=>document.getElementById(id),slug=location.pathname.split('/').filter(Boolean)[1]||'',preview=studio||new URLSearchParams(location.search).get('preview')==='1',cardTest=new URLSearchParams(location.search).get('cardtest')==='1',storeKey='victor_checkout_order_'+slug;let config=null,order=null,timer=null,busy=false;
 const money=x=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(x/100);
 function node(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function image(id,src){let n=$(id);if(typeof src==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)){n.src=src;n.hidden=false}}
@@ -67,6 +67,12 @@ function updatePlan(){
  $('rounding').textContent=n===1?'':('Total de '+money(config.amountCents)+' sem juros.'+(config.amountCents%n?' A última parcela ajusta a diferença de centavos.':''));
  $('rounding').hidden=n===1;
  if(visible&&!preview&&cardReady())$('submit').textContent='Pagar '+money(config.amountCents)+(n===1?' à vista':' em '+n+'x');
+ if(studio){
+   $('demoFill').hidden=true;$('previewNotice').hidden=true;
+   $('methodInfo').textContent=card?'':'Pague com QR Code ou Pix Copia e Cola.';
+   $('submit').textContent=card?'Pagar '+money(config.amountCents)+(visible?(n===1?' à vista':' em '+n+'x'):''):'Gerar Pix de '+money(config.amountCents);
+ }
+ if(config.buttonLabel&&(studio||(!preview&&config.enabled&&(!card||cardReady()))))$('submit').textContent=config.buttonLabel+' · '+money(config.amountCents);
 }
 $('installments').onchange=()=>{$('consent').checked=false;updatePlan()};
 function showMethod(){
@@ -160,6 +166,21 @@ $('form').onsubmit=async e=>{
  for(const el of document.querySelectorAll('[name=method],#consent'))el.disabled=false;
  $('consent').checked=false;showMethod()}
 };
-(async()=>{try{let r=await fetch('/api/checkout/config?slug='+encodeURIComponent(slug)+(cardTest?'&cardtest=1':preview?'&preview=1':'')),c=await r.json();if(!r.ok)throw Error(c.error||'Checkout indisponível.');fill(c);if(cardTest){if(c.testStatus!=='pending'||c.providerStatus!=='PENDING'||c.captureStarted){$('form').hidden=true;$('payment').hidden=false;await consult(true)}}else if(!preview){order=getOrder();if(order){$('form').hidden=true;$('payment').hidden=false;await consult(true)}}}catch(e){$('loading').hidden=true;$('unavailable').hidden=false;$('unavailableText').textContent=e.message}})();
+if(studio){
+ document.querySelectorAll('input:not([name=method])').forEach(i=>{i.readOnly=true;i.autocomplete='off'});
+ document.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()});
+ addEventListener('message',e=>{
+   if(e.source!==parent||e.data?.type!=='checkout-draft')return;
+   const c=e.data.value,old=method(),n=$('installments').value;
+   for(const id of ['offer','banner','cover','portrait','producerBox','benefitsBox'])$(id).hidden=true;
+   for(const id of ['details','benefits','support'])$(id).replaceChildren();
+   fill({...c,enabled:false,cardDirectEnabled:false});
+   if(old==='card'&&c.allowCard)document.querySelector('[value="card"]').checked=true;
+   if(+n>0&&+n<=$('installments').length)$('installments').value=n;
+   showMethod();
+   if(!c.allowPix&&!c.allowCard){$('cardFields').hidden=true;$('methodInfo').textContent='Selecione uma forma de pagamento no editor.';$('submit').textContent='Pagamento indisponível'}
+ });
+ parent.postMessage('checkout-ready','*');
+}else (async()=>{try{let r=await fetch('/api/checkout/config?slug='+encodeURIComponent(slug)+(cardTest?'&cardtest=1':preview?'&preview=1':'')),c=await r.json();if(!r.ok)throw Error(c.error||'Checkout indisponível.');fill(c);if(cardTest){if(c.testStatus!=='pending'||c.providerStatus!=='PENDING'||c.captureStarted){$('form').hidden=true;$('payment').hidden=false;await consult(true)}}else if(!preview){order=getOrder();if(order){$('form').hidden=true;$('payment').hidden=false;await consult(true)}}}catch(e){$('loading').hidden=true;$('unavailable').hidden=false;$('unavailableText').textContent=e.message}})();
 window.addEventListener('pagehide',()=>clearCard());
 </script></body></html>
