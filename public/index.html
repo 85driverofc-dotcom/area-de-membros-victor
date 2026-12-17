@@ -104,6 +104,22 @@
 #maQuery{max-width:210px}#maFx{width:95px}
 .metaAds code{overflow-wrap:anywhere;color:#a9cdff}
 @media(min-width:800px){.maSheet tr>:nth-child(2){position:sticky;left:0;z-index:1}.maSheet :is(thead,tfoot) tr>:nth-child(2){z-index:3}}
+@media(min-width:761px){
+ .shell:not(.pinned){grid-template-columns:72px minmax(0,1fr)}
+ #sidebar{width:220px;z-index:4;transition:width .18s ease,box-shadow .18s ease}
+ #sidebar :is(.brandline,.nav,.navfoot){width:195px;flex:none}
+ #sidebar :is(.brandname,.navlabel,.navgroup,#account,.logoutlabel){transition:opacity .13s}
+ #sidebar .brandline{position:relative;padding-left:6px}
+ #sidebar .nav button{padding-left:13px}
+ #sidebar .navfoot button{padding-left:15px}
+ .shell:not(.pinned) #sidebar{box-shadow:12px 0 26px #03091455}
+ .shell:not(.pinned) #sidebar:not(:hover):not(:has(:focus-visible)){
+  width:72px;box-shadow:none;scrollbar-width:none
+ }
+ .shell:not(.pinned) #sidebar:not(:hover):not(:has(:focus-visible)) :is(.brandname,.navlabel,.navgroup,#account,.logoutlabel){opacity:0;pointer-events:none}
+ .shell:not(.pinned) #sidebar:not(:hover):not(:has(:focus-visible)) .collapse{position:absolute;left:0;top:0;width:46px;height:100%;opacity:0}
+ #sidebar .collapse[aria-pressed=true]{background:#193862;color:#bcdcff}
+}
 </style><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22b%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2368a5ff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23245fe8%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2220%22%20fill%3D%22url(%23b)%22%2F%3E%3Cpath%20d%3D%22M15%2016h9l8%2023%208-23h9L36%2049h-8z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E"><style>
 .metaAds{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .metaAds .card{padding:18px;min-width:0;overflow-wrap:anywhere}
@@ -122,7 +138,7 @@
 @media(max-width:570px){.maGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metaAds .card{padding:12px}.metaAds h2{font-size:17px}.metaAds>.maTabs:first-child button{font-size:13px;padding:8px}}
 </style></head><body>
 <section id="auth" class="auth"><form id="login" class="login"><div class="brand">VICTOR<span>.</span> ADMIN</div><div><h1>Acesso administrativo</h1><p class="muted">Entre para gerenciar seu negócio digital.</p></div><label>E-mail<input type="email" name="email" autocomplete="username" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar</button><button type="button" hidden data-install>Instalar Victor Admin</button><p id="loginMessage" class="error" role="alert"></p></form></section>
-<div class="shell" id="shell" hidden><button class="overlay" id="overlay" aria-label="Fechar menu"></button><aside id="sidebar"><div class="brandline"><div class="brandmark">V</div><div class="brandname">VICTOR<small>ADMIN</small></div><button class="collapse" id="collapse" aria-label="Recolher menu" title="Recolher menu">‹</button></div><nav class="nav" id="nav"></nav><div class="navfoot"><button type="button" hidden data-install title="Instalar Victor Admin" aria-label="Instalar Victor Admin">↓ <span class="logoutlabel">Instalar aplicativo</span></button><small id="account"></small><button id="logout" title="Sair da conta">↪ <span class="logoutlabel">Sair da conta</span></button></div></aside><main><div class="topbar"><div class="headcontrols" style="width:auto"><button class="mobile" id="menu" aria-label="Abrir menu" aria-expanded="false">☰</button><span class="crumb">Painel administrativo <span style="margin:0 6px">/</span> <span id="crumbPage">Dashboard</span></span></div><div class="profile"><div class="avatar">V</div><div class="profiletext"><strong>Victor</strong><small>Administrador</small></div></div></div><div class="head"><div><h1 id="heading">Dashboard</h1><p class="subtitle" id="subtitle"></p></div><div class="headcontrols" id="headActions"></div></div><p id="message" role="status" hidden></p><section id="content" class="stack"></section></main></div>
+<div class="shell" id="shell" hidden><button class="overlay" id="overlay" aria-label="Fechar menu"></button><aside id="sidebar"><div class="brandline"><div class="brandmark">V</div><div class="brandname">VICTOR<small>ADMIN</small></div><button class="collapse" id="collapse" aria-label="Recolher menu" title="Recolher menu">‹</button></div><nav class="nav" id="nav"></nav><div class="navfoot"><button type="button" hidden data-install title="Instalar Victor Admin" aria-label="Instalar Victor Admin">↓ <span class="logoutlabel">Instalar aplicativo</span></button><small id="account"></small><button id="logout" aria-label="Sair da conta" title="Sair da conta">↪ <span class="logoutlabel">Sair da conta</span></button></div></aside><main><div class="topbar"><div class="headcontrols" style="width:auto"><button class="mobile" id="menu" aria-label="Abrir menu" aria-expanded="false">☰</button><span class="crumb">Painel administrativo <span style="margin:0 6px">/</span> <span id="crumbPage">Dashboard</span></span></div><div class="profile"><div class="avatar">V</div><div class="profiletext"><strong>Victor</strong><small>Administrador</small></div></div></div><div class="head"><div><h1 id="heading">Dashboard</h1><p class="subtitle" id="subtitle"></p></div><div class="headcontrols" id="headActions"></div></div><p id="message" role="status" hidden></p><section id="content" class="stack"></section></main></div>
 <dialog id="editor"><form id="editForm"><h2 id="editorTitle"></h2><div id="fields" class="formgrid"></div><div class="actions"><button type="button" id="cancel">Cancelar</button><button type="submit" class="primary">Salvar</button></div><p id="editMessage" class="error" role="alert"></p></form></dialog>
 <dialog id="contentEditor"><form id="contentForm"><h2 id="contentTitle"></h2><div id="contentFields" class="formgrid"></div><div class="actions"><button type="button" id="contentCancel">Cancelar</button><button type="submit" class="primary">Salvar</button></div><p class="error" id="contentError" role="alert"></p></form></dialog>
 <dialog id="coursePreview" class="coursepreview"><div class="coursehead"><div><span class="previewlabel">Prévia administrativa · simulação do aluno</span><h2 id="previewTitle"></h2></div><button id="closePreview">Fechar prévia</button></div><div id="previewBody"></div></dialog>
@@ -175,7 +191,22 @@ async function read(table){let result=[];for(let offset=0;;offset+=500){let rows
 function logout(){generation++;token=null;data={};selectedProduct=null;productSearch='';productFilter='all';closeMenu();$('account').textContent='';$('shell').hidden=true;$('auth').hidden=false;$('login').reset();$('content').replaceChildren();if($('editor').open)$('editor').close();if($('contentEditor').open)$('contentEditor').close();if($('coursePreview').open)$('coursePreview').close();courseId=null;lessonId=null;mediaState=null;studentId=null;studentSearch='';studentFilter='all';if($('studentEditor').open)$('studentEditor').close();if($('checkoutEditor').open)$('checkoutEditor').close();if($('checkoutPreview').open)$('checkoutPreview').close();checkoutSearch='';}
 $('login').addEventListener('submit',async e=>{e.preventDefault();let f=new FormData(e.target),b=e.target.querySelector('button');b.disabled=true;$('loginMessage').textContent='';try{let s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:f.get('email'),password:f.get('password')})});token=s.access_token;let role=await api('/rest/v1/admin_users?select=user_id&limit=1');if(!role.length)throw Error('Esta conta não possui permissão administrativa.');$('account').textContent=s.user.email;$('auth').hidden=true;$('shell').hidden=false;page='Dashboard';await refresh()}catch(err){logout();$('loginMessage').textContent=err.message}finally{b.disabled=false}});
 $('logout').onclick=async()=>{try{await fetch('/api/content/preview-clear',{method:'POST'})}catch{}try{await api('/auth/v1/logout',{method:'POST'})}catch{}logout()};function closeMenu(){$('sidebar').classList.remove('open');$('overlay').classList.remove('show');$('menu').setAttribute('aria-expanded','false')}
-$('menu').onclick=()=>{let open=$('sidebar').classList.toggle('open');$('overlay').classList.toggle('show',open);$('menu').setAttribute('aria-expanded',String(open))};$('overlay').onclick=closeMenu;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});$('collapse').onclick=()=>{let compact=$('shell').classList.toggle('compact');$('collapse').textContent=compact?'›':'‹';$('collapse').title=compact?'Expandir menu':'Recolher menu';$('collapse').setAttribute('aria-label',$('collapse').title)};
+$('menu').onclick=()=>{let open=$('sidebar').classList.toggle('open');$('overlay').classList.toggle('show',open);$('menu').setAttribute('aria-expanded',String(open))};$('overlay').onclick=closeMenu;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});function pinMenu(pinned){
+ $('shell').classList.toggle('pinned',pinned);
+ const toggle=$('collapse');
+ toggle.textContent=pinned?'‹':'›';
+ toggle.title=pinned?'Voltar ao menu automático':'Fixar menu aberto';
+ toggle.setAttribute('aria-label',toggle.title);
+ toggle.setAttribute('aria-pressed',String(pinned));
+}
+let menuPinned=false;
+try{menuPinned=localStorage.getItem('victor.menuPinned')==='1'}catch{}
+pinMenu(menuPinned);
+$('collapse').onclick=()=>{
+ const pinned=!$('shell').classList.contains('pinned');
+ pinMenu(pinned);
+ try{localStorage.setItem('victor.menuPinned',pinned?'1':'0')}catch{}
+};
 function notify(text,error=false){$('message').hidden=!text;$('message').className='status'+(error?' error':'');$('message').textContent=text}
 async function refresh(){checkoutServer=null;let g=++generation;renderNav();$('content').innerHTML='<div class="metrics" role="status" aria-label="Carregando informações">'+Array.from({length:4},()=>'<div class="skeleton"></div>').join('')+'</div>';notify('');try{let [products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts]=await Promise.all(['products','students','orders','expenses','product_offers','course_modules','course_lessons','lesson_materials','enrollments','checkouts'].map(read));if(g!==generation)return;data={products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts};render()}catch(e){if(g!==generation)return;notify(e.message,true);$('content').innerHTML='<div class="card empty">Dados indisponíveis. <button id="retry">Tentar novamente</button></div>';$('retry').onclick=refresh}}
 const groups=[['Visão geral',[0,1,6]],['Operação',[2,3,4,5]],['Crescimento',[10,7,8]],['Sistema',[9]]];
