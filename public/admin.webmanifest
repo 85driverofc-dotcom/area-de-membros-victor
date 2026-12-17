@@ -1,0 +1,10 @@
+{
+  "id": "/", "name": "Victor Admin", "short_name": "Victor Admin",
+  "lang": "pt-BR", "start_url": "/", "scope": "/", "display": "standalone",
+  "background_color": "#090f1d", "theme_color": "#090f1d",
+  "icons": [
+    {"src":"/admin-192.png","type":"image/png","sizes":"192x192","purpose":"any"},
+    {"src":"/admin-512.png","type":"image/png","sizes":"512x512","purpose":"any"},
+    {"src":"/admin-512.png","type":"image/png","sizes":"512x512","purpose":"maskable"}
+  ]
+}

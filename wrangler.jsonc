@@ -31,6 +31,10 @@
     {
       "pattern": "checkout.victordotrafego.com.br",
       "custom_domain": true
+    },
+    {
+      "pattern": "admin.victordotrafego.com.br",
+      "custom_domain": true
     }
   ]
 }
