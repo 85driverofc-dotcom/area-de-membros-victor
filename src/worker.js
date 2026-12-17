@@ -841,7 +841,7 @@ async function metaAds(req,env,url){
  report('account','',days===1?{breakdowns:'hourly_stats_aggregated_by_advertiser_time_zone',fields:'spend,impressions,inline_link_clicks,actions,action_values'}:{time_increment:'1'}),
  report('campaign',',campaign_id,campaign_name'),report('adset',',campaign_name,adset_id,adset_name'),report('ad',',campaign_name,adset_name,ad_id,ad_name,video_play_actions,video_p50_watched_actions')]);
  const budgets={};
- if(account.currency==='BRL')await Promise.all(['campaign','adset'].map(async level=>{
+ if(['BRL','USD'].includes(account.currency))await Promise.all(['campaign','adset'].map(async level=>{
  const ids=(level==='campaign'?campaign:adset).slice(0,100).map(a=>a[level+'_id']);
  if(!ids.length)return;
  try{for(const b of await graph('/'+level+'s',{fields:'id,daily_budget,lifetime_budget',limit:'100',filtering:JSON.stringify([{field:'id',operator:'IN',value:ids}])}))if(+b.daily_budget||+b.lifetime_budget)budgets[b.id]={value:(+b.daily_budget||+b.lifetime_budget)/100,daily:!!+b.daily_budget}}catch{}
