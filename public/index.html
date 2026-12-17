@@ -120,6 +120,31 @@
  .shell:not(.pinned) #sidebar:not(:hover):not(:has(:focus-visible)) .collapse{position:absolute;left:0;top:0;width:46px;height:100%;opacity:0}
  #sidebar .collapse[aria-pressed=true]{background:#193862;color:#bcdcff}
 }
+.maFunnel{container-type:inline-size;min-width:0;overflow:hidden;background:linear-gradient(115deg,#101f36,#0c1728);border:1px solid #263b55}
+.maFunnel header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.maFunnel header span{border:1px solid #344862;border-radius:20px;font-size:12px;padding:5px 11px;color:#bfd5ec}
+.maFlow{position:relative;margin:20px 0 14px}
+.maFlow svg{display:block;width:100%;height:clamp(165px,21cqw,285px)}
+.maFlow path{transition:filter .2s}
+.maFlow path.hot{filter:brightness(1.27)}
+.maSteps{display:grid;grid-template-columns:repeat(5, minmax(0,1fr));margin-bottom:14px}
+.maSteps button{position:static;border:none;background:none;padding:0 2px;min-width:0;color:#c1d2e8;font-size:clamp(12px,1.35cqw,16px);line-height:1.25}
+.maSteps button:after{content:"";position:absolute;top:0;bottom:0;width:20%;left:var(--start);z-index:1}
+.maSteps button:is(:hover,:focus-visible){color:#80dbff}
+.maSteps strong{display:block;font-size:clamp(20px,3cqw,36px);color:white;margin-top:6px;overflow-wrap:anywhere}
+.maCurve{position:relative}
+.maCurve b{position:absolute;top:50%;transform:translate(-50%,-50%);padding:4px 9px;white-space:nowrap;border-radius:20px;background:#071329;color:#f6fbff;box-shadow:0 2px 9px #00132e40;font-size:clamp(11px,1.25cqw,15px);pointer-events:none}
+.maFunnel output{display:block;color:#bad3ee;font-size:13px;min-height:2em;margin-bottom:6px}
+.maFunnel footer{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;color:#98b1cd;font-size:12px;border-top:1px solid #263b55;padding-top:12px}
+.maFunnel footer strong{color:#72e5c5}
+@media(prefers-reduced-motion:no-preference){.maCurve{animation:maReveal .55s ease-out both}}
+@keyframes maReveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@container(max-width:650px){
+ .maSteps span{display:none}.maSteps button:before{content:attr(data-short);font-size:clamp(9px,3cqw,13px)}
+ .maSteps strong{font-size:clamp(12px,4.2cqw,20px)}
+ .maCurve b{font-size:clamp(9px,2.8cqw,12px);padding:4px 3px}
+ .maFunnel output{min-height:3em;font-size:12px}
+}
 </style><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22b%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2368a5ff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23245fe8%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2220%22%20fill%3D%22url(%23b)%22%2F%3E%3Cpath%20d%3D%22M15%2016h9l8%2023%208-23h9L36%2049h-8z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E"><style>
 .metaAds{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .metaAds .card{padding:18px;min-width:0;overflow-wrap:anywhere}
@@ -245,6 +270,41 @@ function renderMetaAds(c){
  const m=financial(metrics(report.total),report.paid);
  return '<div class="card"><h3>Checkout · pagamentos identificados</h3><div class="maGrid">'+Object.keys(finance).map(k=>'<div><small>'+finance[k]+'</small><h2>'+cell(k,m[k])+'</h2></div>').join('')+'</div></div>'
  }
+ function funnel(now,before){
+ const keys=['imp','link','views','starts','sales'];
+ const names=['Impressões','Cliques no link','Visitas à página','Inícios de checkout','Compras Meta'];
+ const short=['Impr.','Cliques','Visitas','Checkout','Compras'];
+ const values=keys.map(k=>now[k]);
+ const scale=Math.log1p(Math.max(1,...values));
+ const h=values.map(n=>n?10+87*Math.log1p(n)/scale:2);
+ const colors=['#185aff','#0a84fc','#119ffe','#22bbf8','#13e2e9','#13e2e9'];
+ const pct=i=>values[i-1]?decimal(100*values[i]/values[i-1])+'%':'—';
+ const paths=h.map((a,i)=>{
+ const b=h[i+1]??Math.max(2,a*.66),x=i*200;
+ return `<linearGradient id="flow${i}"><stop stop-color="${colors[i]}"/><stop offset="1" stop-color="${colors[i+1]}"/></linearGradient>
+ <path fill="url(#flow${i})" d="M${x} ${100-a} c105 0 95 ${a-b} 200 ${a-b} v${2*b} c-105 0 -95 ${a-b} -200 ${a-b}Z"/>`
+ }).join('');
+ const steps=keys.map((k,i)=>{
+ const detail=names[i]+' · '+decimal(now[k])+(i&&values[i-1]?' · '+pct(i)+' da etapa anterior':'')+' · Período anterior '+decimal(before[k]);
+ return `<button type="button" style="--start:${20*i}%" data-step="${i}" data-short="${short[i]}" aria-label="${esc(detail)}"><span>${names[i]}</span><strong>${decimal(now[k])}</strong></button>`
+ }).join('');
+ const dates=[from,to].map(d=>d.split('-').reverse().join('/'));
+ return `<section class="card maFunnel" aria-label="Funil de conversão">
+ <header><h2>Funil de conversão</h2><span>${dates[0]===dates[1]?dates[0]:dates.join(' – ')}</span></header>
+ <div class="maFlow"><div class="maSteps">${steps}</div>
+ <div class="maCurve" aria-hidden="true"><svg viewBox="0 0 1000 200" preserveAspectRatio="none">${paths}<g stroke="#07152a" stroke-width="2">${[200,400,600,800].map((x,i)=>'<line x1="'+x+'" x2="'+x+'" y1="'+(100-h[i+1])+'" y2="'+(100+h[i+1])+'"/>').join('')}</g></svg>
+ ${[1,2,3,4].map(i=>'<b style="left:'+20*i+'%">'+pct(i)+'</b>').join('')}</div></div>
+ <output>Selecione uma etapa para comparar com o período anterior.</output>
+ <footer><span>Eventos da Meta · Taxas entre etapas · Altura em escala logarítmica</span>
+ <span>Pagamentos identificados no checkout · <strong>${report.paid?decimal(sum(report.paid,'orders')):'Indisponível'}</strong></span></footer></section>`
+ }
+ function highlightStep(el){
+ const flow=host.querySelector('.maFunnel');if(!flow)return;
+ flow.querySelectorAll('path').forEach((p,i)=>p.classList.toggle('hot',!!el&&i===+el.dataset.step));
+ flow.querySelector('output').textContent=el?.getAttribute('aria-label')||'Selecione uma etapa para comparar com o período anterior.'
+ }
+ host.onpointerover=host.onfocusin=e=>{const el=e.target.closest('[data-step]');if(el)highlightStep(el)};
+ host.onpointerout=host.onfocusout=e=>{if(e.target.closest('[data-step]')&&!e.relatedTarget?.closest?.('[data-step]'))highlightStep(null)};
  function overview(){
  const now=metrics(report.total),before=metrics(report.prev);
  let html='<div class="maGrid">'+['spend','imp','reach','link','ctr','cpc','sales','value','result','cpa','roas','cpm'].map(k=>{
@@ -266,8 +326,8 @@ function renderMetaAds(c){
  return '<div class="card">'+keys.map((k,i)=>'<b style="color:'+colors[i]+'">'+labels[k]+'</b>').join(' · ')+(vals.some(v=>v!==0)?'<p>'+fmt(keys[0],min)+' — '+fmt(keys[0],max)+'</p><svg viewBox="0 0 410 132" width="100%">'+graph+'</svg><div class="maRow">'+esc(rows[0].label)+'<span>'+esc(rows.at(-1).label)+'</span></div>':'<p>Sem variação para exibir.</p>')+'</div>'
  }
  html+=shop()+'<div class="maCharts">'+[['spend','value'],['result'],['cpa'],['roas']].map(chart).join('')+'</div>';
- let prev=null;
- return html+'<div class="card"><h2>Funil da Meta</h2>'+['imp','link','views','starts','sales'].map(k=>{let n=now[k],rate=prev?decimal(n*100/prev)+'%':'—';prev=n;return '<div class="maRow"><span>'+labels[k]+'</span><b>'+decimal(n)+' · '+rate+'</b></div>'}).join('')+'<small>Percentual sobre a etapa anterior. Eventos podem ter atribuições diferentes.</small></div>'
+ return funnel(now,before)+html
+
  }
  const defaults=columns.slice(),prefKey='ma.grid.1450112263228381.v1';
  const finance={orders:'Vendas pagas',gross:'Receita',fees:'Taxas',cost:'CPA pago',profit:'Saldo',margin:'Margem',realRoas:'ROAS pago'};
@@ -406,6 +466,7 @@ function renderMetaAds(c){
  };
  host.onclick=e=>{
  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.step!=null){highlightStep(b);return}
  if(d.tab!=null){tab=+d.tab;if(tab!==4&&connected&&!report&&!loading)return load()}
  if(d.level!=null){level=+d.level;resetFilters()}
  if(d.drill){clearBelow(level-1);picks[level].add(d.drill);level++;resetFilters()}
