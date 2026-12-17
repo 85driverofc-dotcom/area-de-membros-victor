@@ -808,27 +808,44 @@ async function metaAds(req,env,url){
  if(url.origin!==ADMIN_ORIGIN||req.method!=='GET')return json({},404);
  try{
  if(!await admin(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]))return json({error:'Acesso administrativo necessário.'},403);
- const key=env.META_ADS_TOKEN;
+ const key=env.META_ADS_TOKEN?.trim().replace(/^Bearer\s+/i,'');
+ if(key&&/[^!-~]/.test(key))return json({error:'O token contém caracteres inválidos. Confira o valor salvo na Cloudflare.'},503);
  if(!key)return json({error:'Conexão pendente. Configure META_ADS_TOKEN no Worker para consultar a conta curso 01.'},503);
  const from=url.searchParams.get('from'),to=url.searchParams.get('to');
  const valid=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
  const days=(Date.parse(to)-Date.parse(from))/86400000+1;
  if(!valid(from)||!valid(to)||days<1||days>90)return json({error:'Selecione de 1 a 90 dias.'},400);
  const root='https://graph.facebook.com/v25.0/act_1450112263228381';
- let problem='A Meta não respondeu. Tente novamente.';
+ const fail=message=>{throw Object.assign(new Error(),{safeMeta:message})};
  async function graph(path,params){
  const out=[];
  for(let i=0;i<12;i++){
- const r=await fetch(root+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(15000)});
- const d=await r.json();
- if(!r.ok||d.error){problem=d.error?.code===190?'Token inválido ou expirado. Atualize META_ADS_TOKEN.':r.status===429||[4,17,80004].includes(d.error?.code)?'Limite da Meta atingido. Tente novamente mais tarde.':'Confira a permissão ads_read e o acesso à conta curso 01.';throw Error()}
- if(!path)return d;
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),15000);
+ let r,d;
+ try{
+ r=await fetch(root+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'manual',signal:controller.signal});
+ if(r.status>=300&&r.status<400)fail('A Meta retornou um redirecionamento bloqueado por segurança.');
+ d=await r.json();
+ }catch(e){
+ if(e?.safeMeta)throw e;
+ fail(controller.signal.aborted?'A consulta à Meta excedeu 15 segundos.':r?'Resposta inválida da Meta (HTTP '+r.status+').':'Falha de conexão entre a Cloudflare e a Meta.');
+ }finally{clearTimeout(timer)}
+ const code=Number(d?.error?.code);
+ if(!r.ok||d?.error){
+ if(code===190)fail('Token inválido ou expirado. Atualize META_ADS_TOKEN.');
+ if(r.status===429||[4,17,80004].includes(code))fail('Limite da Meta atingido. Tente novamente mais tarde.');
+ if([10,200,294].includes(code))fail('Confira a permissão ads_read e o acesso à conta curso 01.');
+ fail('Consulta recusada pela Meta (HTTP '+r.status+(Number.isInteger(code)?', código '+code:'')+').');
+ }
+ if(!path&&d?.name)return d;
+ if(!path||!Array.isArray(d?.data))fail('A Meta retornou dados incompletos.');
  out.push(...d.data);
  if(!d.paging?.next)return out;
  if(!d.paging.cursors?.after)break;
  params.after=d.paging.cursors.after
  }
- problem='Relatório grande demais. Reduza o período.';throw Error()
+ fail('Relatório grande demais. Reduza o período.')
  }
  const shift=n=>new Date(Date.parse(from)+n*86400000).toISOString().slice(0,10);
  const fields='spend,impressions,reach,clicks,inline_link_clicks,actions,action_values';
@@ -849,7 +866,7 @@ async function metaAds(req,env,url){
  let media=[];
  if(ad.length)try{media=(await graph('/ads',{fields:'id,creative{thumbnail_url}',limit:'100',filtering:JSON.stringify([{field:'id',operator:'IN',value:ad.slice(0,100).map(a=>a.ad_id)}])})).map(a=>[a.id,a.creative?.thumbnail_url||''])}catch{}
  return json({account,budgets,total:total[0]||{},prev:prev[0]||{},trend,campaign,adset,ad,media,updated:Date.now()})
- }catch{return json({error:problem},502)}
+ }catch(e){return json({error:e?.safeMeta||'Falha ao processar os dados da Meta.'},502)}
  }catch{return json({error:'Não foi possível verificar a sessão.'},503)}
 }
 
