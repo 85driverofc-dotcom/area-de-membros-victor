@@ -15,7 +15,7 @@ test('Progresso ignora etapas de outros caminhos',()=>{
 test('Cotação usa a última data publicada e rejeita resposta inválida',async t=>{
  let valor='5.14'
  t.mock.method(globalThis,'fetch',async()=>Response.json([{data:'15/12/2026',valor}]))
- assert.deepEqual(await (await usdQuote()).json(),{rate:5.14,date:'15/12/2026'})
+ assert.deepEqual(await (await usdQuote()).json(),{rate:5.14,date:'15/12/2026',source:'BCB'})
  valor='-1';assert.equal((await usdQuote()).status,503)
 })
 test('Versão leve preferida em rede lenta, original em rede rápida',()=>{
@@ -48,4 +48,8 @@ test('Falha temporária preserva ID e horário do evento e limpa a fila ao confi
  scheduled.shift()()
  await new Promise(resolve=>setImmediate(resolve))
  assert.equal(seen.length,2);assert.deepEqual(seen[0],seen[1]);assert.equal(Object.keys(store).length,0)
+})
+test('Cotação alternativa identifica origem quando o BCB está indisponível',async t=>{
+ t.mock.method(globalThis,'fetch',async url=>url.includes('bcb.gov')?new Response(null,{status:503}):Response.json({base:'USD',amount:1,date:'2026-12-18',rates:{BRL:5.67}}))
+ assert.deepEqual(await (await usdQuote()).json(),{rate:5.67,date:'18/12/2026',source:'Frankfurter'})
 })

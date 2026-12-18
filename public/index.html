@@ -437,8 +437,8 @@ function renderMetaAds(c){
  }
  function controls(){
  const usd=report.account.currency==='USD';
- return (usd?'<div class="maTabs">'+button('US$','currency',0,!brl)+button('R$','currency',1,brl)+'<label>'+(manual?'Manual':quoteDate?'BCB · '+esc(quoteDate)+' · estimativa':'Informe a cotação')+' · US$ 1 = R$ <input inputmode="decimal" id="maFx" placeholder="0,00" value="'+(fx?String(fx).replace('.',','):'')+'"></label><button id="maApply">Aplicar</button><button id="maAuto">Automática</button></div>':'')+
- '<small>Meta · '+(usd&&brl?'R$ estimados pela cotação informada':esc(report.account.currency))+' · Compras atribuídas pela plataforma.</small>'+
+ return (usd?'<div class="maTabs">'+button('US$','currency',0,!brl)+button('R$','currency',1,brl)+'<label>'+(manual?'Manual':quoteDate?esc(quoteDate)+' · estimativa':'Informe a cotação')+' · US$ 1 = R$ <input inputmode="decimal" id="maFx" placeholder="0,00" value="'+(fx?String(fx).replace('.',','):'')+'"></label><button id="maApply">Aplicar</button><button id="maAuto">Automática</button></div>':'')+
+ '<small>Meta · '+(usd&&brl?'R$ estimados pela cotação exibida':esc(report.account.currency))+' · Compras atribuídas pela plataforma.</small>'+
  (tab<=1?'<small>'+(report.paid?'Checkout · R$ por data de pagamento, somente pedidos pagos identificados. Saldo = receita − taxas − mídia. '+(usd&&!fx?'Informe a cotação para comparar os valores.':''):'Dados do checkout indisponíveis.')+'</small>':'')
  }
  function paint(){
@@ -454,9 +454,9 @@ function renderMetaAds(c){
  const d=await res.json();if(id!==seq||!host.isConnected)return;
  if(!res.ok){error=d.error;connected=false}else{connected=true;if(!test){
  if(!manual&&d.account?.currency==='USD'){
- try{const r=await fetch('/api/usd',{signal:AbortSignal.timeout(3500)}),quote=await r.json()
+ try{const r=await fetch('/api/usd',{signal:AbortSignal.timeout(8000)}),quote=await r.json()
  if(id!==seq||!host.isConnected)return
- if(r.ok&&quote.rate>0&&quote.rate<=1000){fx=quote.rate;quoteDate=quote.date}else throw Error()
+ if(r.ok&&quote.rate>0&&quote.rate<=1000){fx=quote.rate;quoteDate=(quote.source||'BCB')+' · '+quote.date}else throw Error()
  }catch{if(id!==seq)return;fx=0;quoteDate='';brl=false}
  }
  report=d
