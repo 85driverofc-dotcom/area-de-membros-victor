@@ -904,6 +904,13 @@ async function quizRoute(req,env,url){
  }
  if(!s&&!['visit','complete','checkout'].includes(b.step))return missing();
  const event={quiz_id:row.id,visit:b.visit,step:b.step,variant,edition};
+ if(b.step==='visit'){
+ for(const k of ['ad_id','adset_id','campaign_id']){
+ const v=b.ids?.[k]
+ if(typeof v==='string'&&/^[0-9]{5,24}$/.test(v))event[k]=v
+ }
+ }
+ if(!next&&s?.type==='question')event.question_label=String(s.title||s.name||'Pergunta').slice(0,180)
  if(b.step==='visit'&&typeof b.campaign==='string'&&/^[\w .-]{1,100}$/.test(b.campaign))event.campaign=b.campaign;
  if(next){
  if(Number.isInteger(b.ms)&&b.ms>=0&&b.ms<=1800000)event.duration_ms=b.ms;
@@ -977,7 +984,8 @@ async function metaAds(req,env,url){
  report('account','',days===1?{breakdowns:'hourly_stats_aggregated_by_advertiser_time_zone',fields:'spend,impressions,inline_link_clicks,actions,action_values'}:{time_increment:'1'}),
  report('campaign',',campaign_id,campaign_name,objective'),report('adset',',campaign_id,campaign_name,adset_id,adset_name,objective'),report('ad',',campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,objective,video_play_actions,video_p50_watched_actions')]);
  const budgets={},states={},media=[];
- let paid=null,partial=false;
+ let paid=null,partial=false,journey=null;
+ const journeyTask=serverDb(env,'rpc/quiz_ad_journey',{method:'POST',body:JSON.stringify({start_day:from,end_day:to,zone_name:account.timezone_name})}).then(rows=>{if(Array.isArray(rows))journey=rows}).catch(()=>{});
  try{
  const data=await serverDb(env,'rpc/meta_paid_summary',{method:'POST',body:JSON.stringify({start_day:from,end_day:to,zone_name:account.timezone_name})});
  if(Array.isArray(data))paid=data;
@@ -998,7 +1006,8 @@ async function metaAds(req,env,url){
  }catch{partial=true;break}
  }
  }));
- return json({account,budgets,states,paid,partial,total:total[0]||{},prev:prev[0]||{},trend,campaign,adset,ad,media,updated:Date.now()})
+ await journeyTask;
+ return json({account,budgets,states,paid,journey,partial,total:total[0]||{},prev:prev[0]||{},trend,campaign,adset,ad,media,updated:Date.now()})
  }catch(e){return json({error:e?.safeMeta||'Falha ao processar os dados da Meta.'},502)}
  }catch{return json({error:'Não foi possível verificar a sessão.'},503)}
 }

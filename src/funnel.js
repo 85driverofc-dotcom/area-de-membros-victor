@@ -75,6 +75,22 @@ export async function funnel(req,env,ctx,app){
  const url=new URL(req.url),path=url.pathname
  if(![quiz,shop].includes(url.origin))return app.fetch(req,env,ctx)
  const visitor=cookie(req,'vt_vid')
+ if(path==='/api/quiz-arrival'&&url.origin===shop){
+ if(req.method!=='POST'||req.headers.get('Origin')!==shop||req.headers.get('Content-Type')!=='application/json'||Number(req.headers.get('Content-Length'))>512)return respond(403)
+ try{
+ const raw=await req.text()
+ if(raw.length>512)return respond(413)
+ const {qid,vid,slug}=JSON.parse(raw)
+ if(!uuid.test(qid)||!uuid.test(vid)||!(/^[a-z0-9-]{1,100}$/).test(slug||''))return respond(400)
+ const key='arrival:'+(req.headers.get('CF-Connecting-IP')||'local'),minute=Math.floor(Date.now()/60000)
+ if(limited.size>5000)limited.clear()
+ const rate=limited.get(key)?.minute===minute?limited.get(key):{minute,n:0}
+ limited.set(key,rate)
+ if(++rate.n>120)return respond(429)
+ await db(env,'rpc/quiz_checkout_open',{qid,vid,checkout_slug:slug})
+ return respond(204)
+ }catch{return respond(503)}
+ }
  if(path==='/api/funnel'){
  try{return await receive(req,env,url,visitor)}catch{return respond(502)}
  }

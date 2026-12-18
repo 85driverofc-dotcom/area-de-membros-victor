@@ -127,6 +127,18 @@
  function start(){
  if(visited)return
  visited=true
+ if(checkout){
+ const qid=url.searchParams.get('quiz_id'),vid=url.searchParams.get('visit_id')
+ if(qid&&vid){
+ const body=JSON.stringify({qid,vid,slug:location.pathname.split('/')[2]})
+ const arrival=async retry=>{
+ try{const r=await fetch('/api/quiz-arrival',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true})
+ if(r.ok||r.status<500)return}catch{}
+ if(retry)setTimeout(()=>arrival(false),1200)
+ }
+ arrival(true)
+ }
+ }
  if(footer&&get('vt_ads')!=='yes')return
  ;(footer||document.body).append(box);preferences(!footer&&!get('vt_ads'));activate()
  }

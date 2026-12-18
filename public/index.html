@@ -252,7 +252,7 @@ function filterControl(){let el=$('headActions');el.innerHTML='<div class="filte
 const sum=(a,k)=>a.reduce((s,r)=>s+(Number(r[k])||0),0);
 function table(headers,rows,empty){return '<div class="card tablewrap">'+(rows.length?'<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">'+empty+'</div>')+'</div>'}
 function renderMetaAds(c){
- const tabs=['Visão geral','Campanhas','Criativos','Insights','Configurações'],levels=['campaign','adset','ad'];
+ const tabs=['Visão geral','Campanhas','Criativos','Insights','Configurações','Funil por anúncio'],levels=['campaign','adset','ad'];
  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),back=n=>new Date(Date.parse(day)-86400000*n).toISOString().slice(0,10);
  let tab=0,level=0,sort='spend',report=null,error='',loading=false,seq=0,paused=sessionStorage.getItem('metaPaused')==='1',from=back(6),to=day,period=2,connected=false;
  const host=document.createElement('div');host.className='metaAds';c.replaceChildren(host);
@@ -435,6 +435,33 @@ function renderMetaAds(c){
  if(v.spend>0&&!v.sales&&v.spend>=m.spend*.1)notes.push(a.ad_name+' · '+cash(v.spend)+' sem compras atribuídas. Confira o rastreamento antes de alterar a campanha.')}
  return (notes.length?notes:['Nenhum alerta com os dados disponíveis.']).map(n=>'<div class="card">'+esc(n)+'</div>').join('')
  }
+ function journeyView(){
+ if(!report.journey)return '<div class="card">Não foi possível carregar as visitas. Atualize o relatório.</div>'
+ if(!report.journey.length)return '<div class="card">Nenhuma visita ao quiz neste período.</div>'
+ const ads=new Map(report.ad.map(a=>[a.ad_id,a]))
+ const groups=new Map()
+ for(const row of report.journey){
+ const key=row.ad_id||'unknown'
+ if(!groups.has(key))groups.set(key,[])
+ groups.get(key).push(row)
+ }
+ const summary=[...groups].map(([id,rows])=>{
+ const ad=ads.get(id),name=id==='unknown'?'Sem ID de anúncio':ad?.ad_name||'Anúncio '+id
+ const n=k=>sum(rows,k),visits=n('visits'),gross=n('gross')/100,paid=n('paid')
+ const rate=report.account.currency==='BRL'?1:report.account.currency==='USD'?fx:0
+ const spend=ad&&rate?Number(ad.spend)*rate:null
+ const metric=(label,value)=>'<div><small>'+label+'</small><h3>'+value+'</h3></div>'
+ const stat=(label,key)=>metric(label,decimal(n(key)))
+ const pct=(a,b)=>b?decimal(100*a/b,1)+'%':'—'
+ const breakdown=rows.map(r=>{
+ const questions=(r.questions||[]).map(q=>'<div style="padding:8px 0;border-bottom:1px solid #879abb44">'+esc(q.label)+'<br><small>'+q.seen+' viram · '+q.advanced+' avançaram · '+(q.seen-q.advanced)+' sem avanço ('+pct(q.seen-q.advanced,q.seen)+')</small></div>').join('')
+ return '<details style="padding:12px 0"><summary style="cursor:pointer">'+esc(r.slug)+' · '+r.visits+' visitas · '+r.paid+' vendas</summary><p>Campanha '+esc(r.campaign_id||'—')+' · Conjunto '+esc(r.adset_id||'—')+'</p><p>'+r.plays+' reproduções com progresso · Retenção média '+(r.retention==null?'—':decimal(r.retention,1)+'%')+' · '+r.finishes+' até o fim</p>'+questions+'</details>'
+ }).join('')
+ return {visits,html:'<article class="card" style="margin-top:14px"><h3>'+esc(name)+'</h3><small>'+esc(ad?.campaign_name||rows[0].campaign_id||'Origem não identificada')+' · '+esc(ad?.adset_name||rows[0].adset_id||'—')+(id==='unknown'?'':' · ID '+esc(id))+'</small><div class="maGrid">'+
+ stat('Visitas','visits')+stat('Inícios','starts')+stat('Conclusões','completions')+stat('VSL iniciada','plays')+stat('VSL concluída','finishes')+stat('Cliques na oferta','clicks')+stat('Checkouts abertos','opens')+stat('Pedidos','orders')+stat('PIX gerados','pix')+stat('Vendas pagas','paid')+metric('Receita',moneyBR(gross))+metric('Vendas por visita',pct(paid,visits))+metric('Investimento',moneyBR(spend))+metric('CPA',moneyBR(paid&&spend!=null?spend/paid:null))+metric('ROAS',spend?decimal(gross/spend)+'x':'—')+'</div>'+breakdown+'</article>'}
+ })
+ return '<h2>Do quiz à compra por anúncio</h2><p>Visitas iniciadas no período e seus pagamentos confirmados, mesmo se pagos depois. O investimento considera todo o gasto do anúncio no período. Conversão em reais estimada para contas em dólar.</p><small>Abra cada quiz para ver a retenção e as perguntas sem avanço. Sessões em andamento também entram nessa contagem. Visitas antigas podem estar sem identificação.</small>'+summary.sort((a,b)=>b.visits-a.visits).map(x=>x.html).join('')
+ }
  function controls(){
  const usd=report.account.currency==='USD';
  return (usd?'<div class="maTabs">'+button('US$','currency',0,!brl)+button('R$','currency',1,brl)+'<label>'+(manual?'Manual':quoteDate?esc(quoteDate)+' · estimativa':'Informe a cotação')+' · US$ 1 = R$ <input inputmode="decimal" id="maFx" placeholder="0,00" value="'+(fx?String(fx).replace('.',','):'')+'"></label><button id="maApply">Aplicar</button><button id="maAuto">Automática</button></div>':'')+
@@ -445,7 +472,7 @@ function renderMetaAds(c){
  host.innerHTML='<div class="maTabs">'+tabs.map((s,i)=>button(s,'tab',i,tab===i)).join('')+'</div><div class="maRow"><strong>curso 01 · '+(paused?'Pausado neste painel':loading?'Consultando…':connected?'Conectado':'Conexão pendente')+'</strong><small>'+(report?'Consulta às '+new Date(report.updated).toLocaleTimeString('pt-BR')+' · '+esc(report.account.timezone_name)+' · '+esc(report.account.currency):'Somente leitura')+'</small></div>'+
  (tab===4?'<div class="card"><h2>Conta de anúncios</h2><p>curso 01 · Somente leitura</p><details><summary>Identificar vendas por anúncio</summary><p>Use estes parâmetros nos anúncios e preserve os três IDs até a URL do checkout.</p><code>campaign_id={{campaign.id}}&amp;adset_id={{adset.id}}&amp;ad_id={{ad.id}}</code><p>O checkout usa os IDs presentes na abertura do pedido. Vendas antigas sem identificação ficam de fora.</p></details><div class="maTabs"><button id="maTest">Testar conexão</button><button id="maStop">Desconectar nesta sessão</button></div></div><div class="card"><h2>API de Conversões · CURSO</h2><p>Pixel 1521583295837361 · Somente diagnóstico do servidor</p><div class="maTabs"><input id="capiCode" aria-label="Código de teste da Meta" value="TEST70987" maxlength="20" style="max-width:170px"><button type="button" class="primary" id="capiTest">Enviar evento de teste</button></div><p role="status" id="capiStatus">Mantenha Eventos de teste aberto na Meta. Nenhuma compra será enviada.</p></div>':
  '<div class="maTabs">'+['Hoje','Ontem','Últimos 7 dias','Este mês','Personalizado'].map((s,i)=>button(s,'period',i,i===period)).join('')+(period===4?'<input aria-label="Início" type="date" id="maFrom" value="'+from+'"><input aria-label="Fim" type="date" id="maTo" value="'+to+'">':'')+'<button class="primary" id="maRefresh">Atualizar</button></div>')+
- (error?'<div class="card" role="alert">'+esc(error)+'</div>':loading?'<p role="status">Consultando a Meta…</p>':tab===4?'':!report?'<p>Atualize para carregar os indicadores.</p>':!report.total.impressions&&!report.paid?.length?'<div class="card">Sem entrega no período.</div>':controls()+[overview,campaigns,creatives,insights][tab]())
+ (error?'<div class="card" role="alert">'+esc(error)+'</div>':loading?'<p role="status">Consultando a Meta…</p>':tab===4?'':!report?'<p>Atualize para carregar os indicadores.</p>':tab===5?controls()+journeyView():!report.total.impressions&&!report.paid?.length?'<div class="card">Sem entrega no período.</div>':controls()+[overview,campaigns,creatives,insights][tab]())
  }
  async function load(test=false){
  const id=++seq;sessionStorage.removeItem('metaPaused');paused=false;loading=true;error='';report=null;paint();

@@ -294,18 +294,15 @@ function course(){
  business.variable='negocio';goal.variable='objetivo'
  experience.options.forEach((o,j)=>o.points=Math.min(2,j))
  const pain=step('question','Desafio','O que mais dificulta anunciar hoje?',[['💡','Escolher a oferta'],['📍','Definir o público'],['📊','Entender os números']])
- const contact=step('intro','Contato','Quer receber orientações sobre o curso?')
- contact.blocks=[{kind:'title'},{kind:'lead',text:'Se quiser, deixe seu contato.'},{kind:'action'}]
- contact.cta='Ver meu diagnóstico'
  result.blocks=[{kind:'load',text:'Preparando seu resultado…'},{kind:'title'},{kind:'heading',text:'{{negocio}} · {{objetivo}}'},{kind:'score',limit:2,low:'Comece com uma oferta e uma região. Evite dividir o orçamento em vários anúncios.',text:'Compare o custo por cliente em duas versões da mesma oferta, mudando apenas a imagem.'},{kind:'action'}]
  const example=step('result','Exemplo','Uma oferta fácil de entender',[],'Em vez de “Conheça nossa loja”, experimente “Escolha seu presente pelo WhatsApp e retire hoje na loja”. Adapte a promessa ao que você entrega.')
  const measure=step('result','Métrica','Quanto custa conquistar um cliente?',[],'Se você investiu R$ 30 e conseguiu 3 clientes, cada cliente custou R$ 10. Compare esse valor com a margem de cada venda.')
  const plan=step('result','Plano','Seu plano de ação',[],'Defina a oferta, escolha a região e acompanhe quantas pessoas compraram depois de ver seu anúncio.')
  plan.cta='Conhecer o curso'
- q.steps=[intro,business,experience,pain,goal,budget,contact,result,example,measure,plan,offer]
+ q.steps=[intro,business,experience,pain,goal,budget,result,example,measure,plan,offer]
  return q
 }
-const kinds={vsl:'Vídeo de vendas (VSL)',title:'Título da etapa',body:'Texto de apoio',action:'Respostas e botão',heading:'Subtítulo',text:'Texto',logo:'Logomarca',image:'Imagem ou GIF',video:'Vídeo',chart:'Gráfico de pontos',score:'Diagnóstico',quote:'Depoimento',price:'Oferta e garantia',lead:'Contato opcional',load:'Preparar resultado'}
+const kinds={vsl:'Vídeo de vendas (VSL)',title:'Título da etapa',body:'Texto de apoio',action:'Respostas e botão',heading:'Subtítulo',text:'Texto',logo:'Logomarca',image:'Imagem ou GIF',video:'Vídeo',chart:'Gráfico de pontos',score:'Diagnóstico',quote:'Depoimento',price:'Oferta e garantia',load:'Preparar resultado'}
 function blocks(s){
  return s.blocks??=['title','body','action'].map(kind=>({kind}))
 }
@@ -374,15 +371,29 @@ function player(root,quiz,live){
  const key='qz3-'+live?.id+'-'+(quiz.edition||'legacy')
  let store={},name='',index=0,chosen=[],history=[],busy=false,start=Date.now(),captured=false
  if(live)try{store=JSON.parse(sessionStorage.getItem(key)||'{}')||{}}catch{}
+ const query=new URLSearchParams(location.search)
+ const ids={}
+ for(const [key,utm] of [['campaign_id','utm_campaign'],['adset_id','utm_term'],['ad_id','utm_content']]){
+ const id=query.get(key)||query.get(utm)
+ if(/^[0-9]{5,24}$/.test(id||'')){ids[key]=id;query.set(key,id)}
+ }
+ const source=JSON.stringify([ids,query.get('utm_campaign'),query.get('utm_source'),query.get('fbclid')])
+ if(store.source&&source!==store.source)store={}
  const variant=live&&quiz.alt&&(store.variant?store.variant==='B':Math.random()<.5)?'B':'A',q=variant==='B'?quiz.alt:quiz
- const visit=store.visit||uid(),query=live&&window.vtFunnel?.origin()||new URLSearchParams(location.search)
+ const visit=store.visit||uid()
  const track=event=>{if(live)tracking.then(()=>window.vtFunnel?.emit(event,visit+event)).catch(()=>{})}
  const campaign=query.get('campaign_id')||query.get('utm_campaign')
  if(q.steps[store.index]&&Array.isArray(store.history)){index=store.index;history=store.history;captured=!!store.captured}
- function persist(){if(live)try{sessionStorage.setItem(key,JSON.stringify({index,history,variant,visit,captured}))}catch{}}
- const send=async(step,more={})=>{
+ function persist(){if(live)try{sessionStorage.setItem(key,JSON.stringify({index,history,variant,visit,captured,source}))}catch{}}
+ const send=async(step,more={},retry=2)=>{
  if(!live)return true
- try{return (await fetch(live.api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step,id:live.id,visit,edition:quiz.edition,variant,campaign,...more}),keepalive:true})).ok}catch{return false}
+ try{
+ const r=await fetch(live.api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step,id:live.id,visit,edition:quiz.edition,variant,...(step==='visit'?{campaign,ids}:{}),...more}),keepalive:true})
+ if(r.ok)return true
+ if(r.status<500&&r.status!==429)return false
+ }catch{}
+ if(retry>0&&step!=='lead'){await new Promise(resolve=>setTimeout(resolve,350*(3-retry)));return send(step,more,retry-1)}
+ return false
  }
  function draw(){
  theme(root,q);root.innerHTML=markup(q,index,chosen,history.length,vars(q,history,name),captured)
