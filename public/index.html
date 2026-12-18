@@ -443,7 +443,7 @@ function renderMetaAds(c){
  }
  function paint(){
  host.innerHTML='<div class="maTabs">'+tabs.map((s,i)=>button(s,'tab',i,tab===i)).join('')+'</div><div class="maRow"><strong>curso 01 · '+(paused?'Pausado neste painel':loading?'Consultando…':connected?'Conectado':'Conexão pendente')+'</strong><small>'+(report?'Consulta às '+new Date(report.updated).toLocaleTimeString('pt-BR')+' · '+esc(report.account.timezone_name)+' · '+esc(report.account.currency):'Somente leitura')+'</small></div>'+
- (tab===4?'<div class="card"><h2>Conta de anúncios</h2><p>curso 01 · Somente leitura</p><details><summary>Identificar vendas por anúncio</summary><p>Use estes parâmetros nos anúncios e preserve os três IDs até a URL do checkout.</p><code>campaign_id={{campaign.id}}&amp;adset_id={{adset.id}}&amp;ad_id={{ad.id}}</code><p>O checkout usa os IDs presentes na abertura do pedido. Vendas antigas sem identificação ficam de fora.</p></details><div class="maTabs"><button id="maTest">Testar conexão</button><button id="maStop">Desconectar nesta sessão</button></div></div>':
+ (tab===4?'<div class="card"><h2>Conta de anúncios</h2><p>curso 01 · Somente leitura</p><details><summary>Identificar vendas por anúncio</summary><p>Use estes parâmetros nos anúncios e preserve os três IDs até a URL do checkout.</p><code>campaign_id={{campaign.id}}&amp;adset_id={{adset.id}}&amp;ad_id={{ad.id}}</code><p>O checkout usa os IDs presentes na abertura do pedido. Vendas antigas sem identificação ficam de fora.</p></details><div class="maTabs"><button id="maTest">Testar conexão</button><button id="maStop">Desconectar nesta sessão</button></div></div><div class="card"><h2>API de Conversões · CURSO</h2><p>Pixel 1521583295837361 · Somente diagnóstico do servidor</p><div class="maTabs"><input id="capiCode" aria-label="Código de teste da Meta" value="TEST70987" maxlength="20" style="max-width:170px"><button type="button" class="primary" id="capiTest">Enviar evento de teste</button></div><p role="status" id="capiStatus">Mantenha Eventos de teste aberto na Meta. Nenhuma compra será enviada.</p></div>':
  '<div class="maTabs">'+['Hoje','Ontem','Últimos 7 dias','Este mês','Personalizado'].map((s,i)=>button(s,'period',i,i===period)).join('')+(period===4?'<input aria-label="Início" type="date" id="maFrom" value="'+from+'"><input aria-label="Fim" type="date" id="maTo" value="'+to+'">':'')+'<button class="primary" id="maRefresh">Atualizar</button></div>')+
  (error?'<div class="card" role="alert">'+esc(error)+'</div>':loading?'<p role="status">Consultando a Meta…</p>':tab===4?'':!report?'<p>Atualize para carregar os indicadores.</p>':!report.total.impressions&&!report.paid?.length?'<div class="card">Sem entrega no período.</div>':controls()+[overview,campaigns,creatives,insights][tab]())
  }
@@ -493,6 +493,12 @@ function renderMetaAds(c){
  if(d.sort)sort=d.sort;
  if(d.period!=null){period=+d.period;clearBelow(-1);resetFilters();if(period<4){from=[day,back(1),back(6),day.slice(0,8)+'01'][period];to=period===1?from:day;return load()}}
  if(b.id==='maRefresh'){if(period===4){clearBelow(-1);resetFilters();from=$('maFrom').value;to=$('maTo').value}return load()}
+ if(b.id==='capiTest'){
+ const code=$('capiCode').value.trim().toUpperCase(),status=$('capiStatus')
+ b.disabled=true;status.textContent='Enviando teste…'
+ fetch('/api/meta-test',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Meta-Test':code}}).then(r=>r.json()).then(d=>{status.textContent=d.message||'Teste não confirmado.'}).catch(()=>{status.textContent='Falha de comunicação. Confira a Meta antes de repetir.'}).finally(()=>{b.disabled=false})
+ return
+ }
  if(b.id==='maTest')return load(true);
  if(b.id==='maStop'){seq++;sessionStorage.setItem('metaPaused','1');paused=true;loading=connected=false;report=null;error=''}
  paint();if(d.col)host.querySelector('details').open=true
