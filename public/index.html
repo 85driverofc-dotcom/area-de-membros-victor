@@ -234,9 +234,10 @@ $('collapse').onclick=()=>{
 };
 function notify(text,error=false){$('message').hidden=!text;$('message').className='status'+(error?' error':'');$('message').textContent=text}
 async function refresh(){checkoutServer=null;let g=++generation;renderNav();$('content').innerHTML='<div class="metrics" role="status" aria-label="Carregando informações">'+Array.from({length:4},()=>'<div class="skeleton"></div>').join('')+'</div>';notify('');try{let [products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts]=await Promise.all(['products','students','orders','expenses','product_offers','course_modules','course_lessons','lesson_materials','enrollments','checkouts'].map(read));if(g!==generation)return;data={products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts};render()}catch(e){if(g!==generation)return;notify(e.message,true);$('content').innerHTML='<div class="card empty">Dados indisponíveis. <button id="retry">Tentar novamente</button></div>';$('retry').onclick=refresh}}
-const groups=[['Visão geral',[0,1,6]],['Operação',[2,3,4,5]],['Crescimento',[10,7,8]],['Sistema',[9]]];
+const groups=[['Visão geral',[0,1,6]],['Operação',[2,3,4,5]],['Crescimento',[10,11,7,8]],['Sistema',[9]]];
 const subtitles=['Acompanhe os números e a evolução da sua operação.','Consulte pedidos e acompanhe seus status.','Gerencie seus cursos e produtos digitais.','Gerencie suas páginas de pagamento.','Organize os conteúdos dos seus cursos.','Acompanhe a base de alunos.','Controle receitas, taxas e despesas registradas.','Gerencie a comunicação com clientes e alunos.','','Gerencie as preferências da plataforma.'];
 pages.push('Meta Ads');subtitles.push('Acompanhe o investimento e o desempenho dos anúncios.');paths.push('M12 12C9 7 8 5 6 5C2 5 0 19 5 19C10 19 14 5 18 5C22 5 24 19 19 19C16 19 14 15 12 12Z');
+pages.push('Quizzes');subtitles.push('Crie, publique e acompanhe seus funis interativos.');paths.push('M12 7v4M5 16v-5h14v5M9 2h6v5H9zM2 16h6v6H2zM16 16h6v6h-6z');
 function go(p){if(p!==page||p==='Produtos')selectedProduct=null;if(p!==page||p==='Alunos')studentId=null;page=p;closeMenu();notify('');renderNav();render()}
 function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[i]+'"/></svg>'}
 function renderNav(){$('heading').textContent=page;$('crumbPage').textContent=page;$('subtitle').textContent=subtitles[pages.indexOf(page)];$('nav').innerHTML=groups.map(([g,ids])=>'<div class="navgroup">'+g+'</div>'+ids.map(i=>'<button data-page="'+i+'" title="'+pages[i]+'" aria-label="'+pages[i]+'" '+(pages[i]===page?'aria-current="page"':'')+' class="'+(pages[i]===page?'active':'')+'">'+svgIcon(i)+'<span class="navlabel">'+pages[i]+'</span></button>').join('')).join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(pages[+b.dataset.page]))}
@@ -508,6 +509,10 @@ if(page==='Financeiro'){c.innerHTML='<div class="metrics">'+[['Receita aprovada'
 if(page==='Vendas'){let labels={pending:'Pendente',paid:'Aprovada',failed:'Recusada',refunded:'Reembolsada',chargeback:'Contestada'};c.innerHTML=table(['Data','Produto','Aluno','Valor','Status'],data.orders.map(o=>[date(o.created_at),esc(data.products.find(p=>p.id===o.product_id)?.name||'—'),esc(data.students.find(s=>s.id===o.student_id)?.name||'—'),money(o.amount_cents),esc(labels[o.status])]),'Nenhuma venda registrada. Checkout ainda não integrado.');return}
 if(page==='Alunos'){renderStudents(c);return}
 if(page==='Checkouts'){renderCheckouts(c);return}
+if(page==='Quizzes'){
+ const root=document.createElement('div');c.replaceChildren(root);
+ import('/quiz.js').then(m=>{if(root.isConnected)m.studio(root,token)}).catch(()=>root.textContent='Atualize a página para abrir os quizzes.');return
+}
 if(page==='Meta Ads'){renderMetaAds(c);return}
 if(page==='Integrações'){renderIntegrations(c);return}
 let desc={'Checkouts':'Criação de checkout, ofertas e pagamentos será implementada na próxima etapa.','Área de membros':'Gerenciamento de módulos, aulas e armazenamento privado ainda não integrado.','Automações':'Envio de e-mails e recuperação de vendas ainda não ativados.','Integrações':'Asaas, UTMify, Meta Ads e Cloudflare R2 aguardam configuração.','Configurações':'Configuração de marca e administração de contas será disponibilizada posteriormente.'};c.innerHTML='<div class="card"><span class="pill">Em desenvolvimento</span><div class="empty">'+esc(desc[page])+'</div></div>'}

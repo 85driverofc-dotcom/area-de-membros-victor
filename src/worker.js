@@ -779,6 +779,10 @@ let reserved=await serverDb(env,'rpc/reserve_store_order',{method:'POST',body:JS
 if(reserved?.error){let errors={price_changed:'O preço mudou. Atualize a página antes de continuar.',pending_order:'Já há um pedido aberto para este e-mail. Consulte o pedido anterior ou aguarde antes de tentar novamente.',rate_limit:'Muitas tentativas. Aguarde alguns minutos.',unavailable:'Checkout indisponível.',conflict:'Pedido divergente.',invalid:'Dados inválidos.'};return json({error:errors[reserved.error]||'Não foi possível reservar o pedido.'},reserved.error==='rate_limit'?429:409)}
 o=await findCheckoutOrder(env,b.id,b.secret);if(!o||reserved?.id!==b.id||o.amount_cents!==b.amountCents||o.installment_count!==count||o.payment_method!==method)throw Error('Order reservation unavailable');
 if(!reserved.claimed){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
+if(uuid.test(b.quizSource?.id)&&uuid.test(b.quizSource?.visit)){
+ const source={order_id:o.id,quiz_id:b.quizSource.id,visit:b.quizSource.visit};
+ ctx.waitUntil(serverDb(env,'victor_quiz_orders',{method:'POST',body:JSON.stringify(source)}).catch(()=>console.warn('Quiz attribution unavailable')))
+}
 if(b.metaSource?.ad_id){
  const safeId=v=>typeof v==='string'&&/^[0-9]{5,24}$/.test(v)?v:null;
  const source={order_id:o.id,ad_id:safeId(b.metaSource.ad_id),adset_id:safeId(b.metaSource.adset_id),campaign_id:safeId(b.metaSource.campaign_id)};
@@ -807,6 +811,52 @@ const failed=await serverDb(env,'orders?id=eq.'+o.id+'&provider_id=is.null&statu
 if(failed?.length!==1)throw Error('Payment status changed');
 return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amount_cents,warning:'A operadora recusou os dados do pedido. Confira seus dados antes de tentar novamente.'})}throw e}
 }catch(e){console.error('Commercial checkout unavailable',e?.name||'Error');return json({error:'Não foi possível concluir agora. Consulte o pedido existente antes de tentar outra compra.'},503)}
+}
+
+const qSlug=/^[a-z0-9-]{3,80}$/;
+function quizValid(q,publish){
+ const str=(v,n)=>typeof v==='string'&&v.length<=n;
+ if(!q||!str(q.icon,12)||!str(q.title,100)||!str(q.brand,70)||!/^#[a-f0-9]{6}$/i.test(q.color)||!Array.isArray(q.steps)||!q.steps.length||q.steps.length>40)return false;
+ const ids=q.steps.map(s=>s?.id);
+ if(new Set(ids).size!==ids.length||ids.some(id=>!uuid.test(id)))return false;
+ if(publish&&(!q.title.trim()||q.steps.at(-1).type!=='offer'))return false;
+ return q.steps.every((s,i)=>['intro','question','result','offer'].includes(s.type)&&str(s.name,60)&&str(s.title,200)&&str(s.body,1800)&&str(s.cta,70)&&Array.isArray(s.options)&&s.options.length<=12&&
+ (!publish||s.title.trim()&&(s.type==='question'?s.options.length>=2:s.cta.trim()))&&
+ s.options.every(o=>str(o.text,110)&&str(o.icon,12)&&str(o.next,36)&&(!publish||s.type!=='question'||o.text.trim()&&(!o.next||ids.indexOf(o.next)>i))))
+}
+async function quizRoute(req,env,url){
+ const path=url.pathname,manage=path==='/api/quizzes';
+ const missing=()=>json({error:'Quiz indisponível.'},404);
+ if(url.origin!==(manage?ADMIN_ORIGIN:STORE_ORIGIN))return missing();
+ try{
+ if(manage&&!await admin(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]))return json({error:'Acesso restrito.'},403);
+ const slug=path.split('/').at(-1);
+ if(!manage&&!qSlug.test(slug))return missing();
+ if(req.method==='GET'&&manage)return json(await serverDb(env,'rpc/victor_quiz_list',{method:'POST',body:'{}'}));
+ if(req.method==='GET'&&!manage){
+ const row=(await serverDb(env,'victor_quizzes?select=id,live&live=not.is.null&slug=eq.'+slug))[0];
+ return row?json({id:row.id,quiz:row.live}):missing()
+ }
+ if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return missing();
+ const limit=manage?140000:600;
+ if(+req.headers.get('Content-Length')>limit)return missing();
+ const raw=await req.text();if(raw.length>limit)return missing();
+ const b=JSON.parse(raw);
+ if(!manage){
+ if(!uuid.test(b.visit)||!uuid.test(b.id)||typeof b.step!=='string'||typeof b.visit!=='string'||typeof b.id!=='string')return missing();
+ const row=(await serverDb(env,'victor_quizzes?select=id,live&slug=eq.'+slug+'&live=not.is.null'))[0];
+ if(!row||row.id!==b.id||!['visit','complete','checkout'].includes(b.step)&&!row.live.steps.some(s=>s.id===b.step))return missing();
+ await serverDb(env,'victor_quiz_events',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates'},body:JSON.stringify({quiz_id:row.id,visit:b.visit,step:b.step})});
+ return json({ok:true})
+ }
+ if(typeof b.slug!=='string'||!['save','publish','hide'].includes(b.op)||!qSlug.test(b.slug)||!quizValid(b.draft,b.op==='publish'))return json({error:'Revise os títulos, botões e alternativas. Os desvios devem avançar e a última etapa deve ser uma oferta.'},400);
+ if(b.id&&(!uuid.test(b.id)||!Number.isInteger(b.rev)))return missing();
+ const row={draft:b.draft,slug:b.slug,updated:new Date().toISOString(),rev:b.id?b.rev+1:1};
+ if(b.op==='publish')row.live=b.draft;
+ if(b.op==='hide')row.live=null;
+ const result=await serverDb(env,'victor_quizzes?select=id,rev,slug'+(b.id?'&id=eq.'+b.id+'&rev=eq.'+b.rev+'&slug=eq.'+b.slug:''),{method:b.id?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(row)});
+ return result?.length?json(result[0]):json({error:'Versão alterada em outra janela. Reabra o quiz antes de continuar.'},409)
+ }catch(e){return json({error:e.httpStatus===409?'Esse endereço já está em uso.':'Não foi possível processar o quiz.'},e.httpStatus===409?409:503)}
 }
 
 async function metaAds(req,env,url){
@@ -891,6 +941,11 @@ async function metaAds(req,env,url){
 }
 
 export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;
+if(path==='/api/quizzes'||path.startsWith('/api/quiz/'))return quizRoute(req,env,url);
+if(url.origin===STORE_ORIGIN&&req.method==='GET'){
+ if(path==='/quiz.js')return env.ASSETS.fetch(req);
+ if(/^\/quiz\/[a-z0-9-]{3,80}\/?$/.test(path))return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Victor do Tráfego</title><body style="margin:0;background:#081223;color:white"><main id="quizRoot"></main><script type="module" src="/quiz.js"></script></body></html>',{headers:{'Content-Type':'text/html;charset=UTF-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}})
+}
 if(path==='/api/meta-ads')return metaAds(req,env,url);
 if(url.origin===ADMIN_ORIGIN){
  if(path.startsWith('/aluno')||path.startsWith('/api/student/')||path.startsWith('/api/asaas/')&&path!=='/api/asaas/production-status')return new Response(null,{status:404});
@@ -916,7 +971,7 @@ if(req.method==='GET'&&/^\/checkout\/trfego-descomplicado\/?$/.test(path)){
   url.pathname='/checkout/trafego-descomplicado';
   return Response.redirect(url.toString(),302);
 }
-if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-YYtg9xPE1HYQ7JWgURJhI8ZAsALsSR2M2O81dWCQXxk='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','commercial-97-v1');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
+if(path.startsWith('/api/checkout/'))return checkoutApi(req,env,url,ctx);if((path==='/checkout/'||/^\/checkout\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(path))&&path.length<=112){let target=new URL('/checkout/',url),res=await env.ASSETS.fetch(new Request(target,req)),headers=new Headers(res.headers);headers.set('Content-Security-Policy',"default-src 'none'; script-src 'sha256-TXhUHSZfDZPqb0fVmk8USarMycbdIyTUwKg/ST+hnLg='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");headers.set('X-Checkout-Version','commercial-97-v1');headers.set('Cache-Control','private, no-store');headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');return new Response(res.body,{status:res.status,headers})}if(path.startsWith('/api/student/'))return studentApi(req,env,url);if(path==='/api/access-email/status'&&req.method==='GET'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);return json({enabled:accessMailEnabled(env)});}if(path.startsWith('/api/asaas/production-test-'))return productionTest(req,env,url);if(path==='/api/asaas/production-webhook'&&req.method==='POST')return productionWebhook(req,env,ctx);if(path==='/api/asaas/production-status'&&req.method==='GET')return productionStatus(req,env);if(path.startsWith('/api/asaas/'))return sandboxApi(req,env,url);if(!path.startsWith('/api/content/'))return env.ASSETS.fetch(req);let op=path.slice(13),method=req.method;
 try{
 if(op==='preview-clear'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
 let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];

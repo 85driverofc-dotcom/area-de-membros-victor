@@ -220,6 +220,7 @@ $('form').onsubmit=async e=>{
  if(cardTest&&!window.confirm('Confirmar o pagamento real de R$ 10,00 no cartão?'))return;
  if(!cardTest){let secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');saveOrder({id:crypto.randomUUID(),secret});Object.assign(payload,order);
   const params=new URLSearchParams(location.search);
+  if(!preview&&params.has('quiz_id'))payload.quizSource={id:params.get('quiz_id'),visit:params.get('visit_id')};
   if(!preview&&/^[0-9]{5,24}$/.test(params.get('ad_id')))payload.metaSource={ad_id:params.get('ad_id'),adset_id:params.get('adset_id'),campaign_id:params.get('campaign_id')}}
  busy=true;$('submit').disabled=true;$('submit').setAttribute('aria-busy','true');
  $('submit').textContent=card?'Processando pagamento…':'Gerando Pix…';$('error').textContent='';
