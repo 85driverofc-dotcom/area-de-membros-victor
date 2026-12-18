@@ -1,0 +1,113 @@
+;(()=>{
+ const quiz='https://quiz.victordotrafego.com.br',shop='https://checkout.victordotrafego.com.br'
+ const checkout=location.origin===shop&&location.pathname.startsWith('/checkout/')
+ const url=new URL(location.href)
+ if(![quiz,shop].includes(location.origin)||url.searchParams.has('preview')||url.searchParams.has('cardtest')||window.vtFunnel)return
+ const get=k=>document.cookie.split('; ').find(s=>s.startsWith(k+'='))?.slice(k.length+1)||''
+ const put=(k,v,days=30)=>{document.cookie=k+'='+v+'; Path=/; Domain=victordotrafego.com.br; Secure; SameSite=Lax; Max-Age='+days*86400}
+ const uuid=()=>crypto.randomUUID()
+ let frame,ready=false,queue=[],active=false,visited=false
+ const once=new Set()
+ function post(event){
+ return fetch('/api/funnel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(event),keepalive:true}).catch(()=>null)
+ }
+ function pixel(data){
+ if(ready)frame.contentWindow.postMessage(data,quiz)
+ else queue.push(data)
+ }
+ window.addEventListener('message',e=>{
+ if(!frame||e.source!==frame.contentWindow||e.origin!==quiz||e.data!=='vt-ready'||get('vt_ads')!=='yes')return
+ ready=true;queue.splice(0).forEach(pixel)
+ })
+ function emit(name,key=name,value){
+ if(!active||get('vt_ads')!=='yes'||once.has(key))return
+ if(name.startsWith('Quiz')||['Lead','ViewContent'].includes(name))try{if(sessionStorage.getItem('vt-'+key))return;sessionStorage.setItem('vt-'+key,'1')}catch{}
+ once.add(key)
+ const id=name==='Purchase'?'purchase-'+key:uuid()
+ if(name!=='Purchase')post({name,id,path:location.pathname})
+ pixel({name,id,value})
+ }
+ const keys=['campaign_id','adset_id','ad_id','utm_source','utm_campaign','utm_medium','utm_content','utm_term','quiz_id','visit_id']
+ function attribution(){
+ const p=url.searchParams,hadQuiz=p.has("quiz_id")
+ const fresh=['ad_id','campaign_id','utm_source','utm_campaign','fbclid'].some(k=>p.has(k))
+ if(!fresh){
+ try{
+ const saved=JSON.parse(decodeURIComponent(get('vt_source')||'%7B%7D'))
+ for(const k of keys)if(saved[k]&&!p.has(k)&&(checkout&&!hadQuiz||!['quiz_id','visit_id'].includes(k)))p.set(k,saved[k])
+ if(checkout)history.replaceState(history.state,'',url)
+ }catch{}
+ }
+ const fb=p.get('fbclid')
+ if(fb&&/^[\w.-]{1,500}$/.test(fb)&&!get('_fbc').endsWith('.'+fb))put('_fbc','fb.1.'+Date.now()+'.'+fb)
+ if(fresh||checkout&&hadQuiz){
+ const saved={}
+ for(const k of keys)if(p.has(k)&&p.get(k).length<=100)saved[k]=p.get(k)
+ const raw=encodeURIComponent(JSON.stringify(saved))
+ if(raw.length<3600)put('vt_source',raw)
+ }
+ }
+ function activate(){
+ if(active||get('vt_ads')!=='yes')return
+ if(!get('vt_vid'))put('vt_vid',uuid())
+ if(!get('_fbp'))put('_fbp','fb.1.'+Date.now()+'.'+crypto.getRandomValues(new Uint32Array(1))[0])
+ attribution()
+ active=true
+ frame=document.createElement('iframe');frame.hidden=true;frame.title='Medição de anúncios';frame.referrerPolicy='no-referrer';frame.src=quiz+'/vt-pixel';document.body.append(frame)
+ emit('PageView')
+ if(checkout){put('vt_checkout',location.pathname.split('/')[2],1);emit('InitiateCheckout')}
+ }
+ const box=document.createElement('div')
+ box.style.cssText='position:fixed;left:12px;bottom:14px;z-index:9999;max-width:calc(100vw - 24px);font:14px/1.45 system-ui;color:#17233b'
+ function preferences(open){
+ box.style.bottom=open?"14px":"auto";box.style.top=open?"auto":"4px"
+ box.innerHTML=open?'<section style="background:white;box-shadow:0 6px 40px #00153444;border:1px solid #ccd6e7;border-radius:16px;padding:16px;max-width:380px"><b>Medição de anúncios</b><p style="font:14px/1.45 system-ui;color:#334865;margin:8px 0">Podemos guardar a origem da visita por 30 dias e compartilhar com a Meta identificadores, IP, navegador, etapas e valor pago para medir anúncios? A escolha é opcional e pode ser alterada em Privacidade.</p><div style="display:flex;gap:10px"><button type="button" data-choice="no">Recusar</button><button type="button" data-choice="yes">Aceitar</button></div></section>':'<button type="button">Privacidade</button>'
+ for(const b of box.querySelectorAll('button'))b.style.cssText='cursor:pointer;min-height:30px;width:auto;border:1px solid #a1b3cc;border-radius:9px;background:white;color:#193762;flex:1;padding:'+(open?'10px':'4px 7px')+';font:600 '+(open?'14':'11')+'px system-ui'
+ }
+ box.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ const choice=b.dataset.choice
+ if(!choice)return preferences(true)
+ put('vt_ads',choice)
+ if(choice==='yes')activate()
+ else{
+ active=false;frame?.remove();frame=null;ready=false;queue=[]
+ if(get('vt_vid'))post({name:'revoke'})
+ for(const k of ['vt_checkout','vt_vid','vt_source','_fbp','_fbc'])put(k,'',0)
+ }
+ preferences(false)
+ }
+ function start(){
+ if(visited)return
+ visited=true
+ document.body.append(box);preferences(!get('vt_ads'));activate()
+ }
+ window.vtFunnel={start,emit,origin:()=>active?url.searchParams:new URLSearchParams(location.search)}
+ if(checkout){
+ // The existing checkout renders the confirmed server response in renderPayment.
+ // Only the status, order ID and cents are used. Never read the payment form.
+ const original=window.renderPayment
+ if(typeof original==='function')window.renderPayment=function(r,...args){
+ const result=original.call(this,r,...args)
+ try{
+ if(r.status==='paid'&&Number.isSafeInteger(r.amountCents)&&r.amountCents>0&&active&&get('vt_ads')==='yes'){
+ const k='vt-paid-'+r.id
+ let done=false;try{done=Date.now()-Number(localStorage.getItem(k))<2592000000}catch{}
+ if(!done){
+ emit('Purchase',r.id,r.amountCents/100)
+ localStorage.setItem(k,String(Date.now()))
+ }
+ }
+ }catch{}
+ return result
+ }
+ document.addEventListener('submit',e=>{
+ if(e.target.id==='form'&&typeof order!=='undefined'&&order?.id&&busy)emit('AddPaymentInfo','payment-'+order.id)
+ })
+ const watch=new MutationObserver(()=>{
+ if(typeof config!=='undefined'&&config?.enabled){watch.disconnect();start()}
+ })
+ watch.observe(document.body,{subtree:true,childList:true,attributes:true})
+ if(typeof config!=='undefined'&&config?.enabled){watch.disconnect();start()}
+ }
+})()

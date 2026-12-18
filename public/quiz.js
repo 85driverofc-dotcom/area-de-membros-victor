@@ -177,7 +177,8 @@ function player(root,quiz,live){
  let store={},name='',index=0,chosen=[],history=[],busy=false,start=Date.now(),captured=false
  if(live)try{store=JSON.parse(sessionStorage.getItem(key)||'{}')||{}}catch{}
  const variant=live&&quiz.alt&&(store.variant?store.variant==='B':Math.random()<.5)?'B':'A',q=variant==='B'?quiz.alt:quiz
- const visit=store.visit||uid(),query=new URLSearchParams(location.search)
+ const visit=store.visit||uid(),query=live&&window.vtFunnel?.origin()||new URLSearchParams(location.search)
+ const track=event=>{if(live)try{window.vtFunnel?.emit(event,visit+event)}catch{}}
  const campaign=query.get('campaign_id')||query.get('utm_campaign')
  if(q.steps[store.index]&&Array.isArray(store.history)){index=store.index;history=store.history;captured=!!store.captured}
  function persist(){if(live)try{sessionStorage.setItem(key,JSON.stringify({index,history,variant,visit,captured}))}catch{}}
@@ -189,7 +190,7 @@ function player(root,quiz,live){
  theme(root,q);root.innerHTML=markup(q,index,chosen,history.length,vars(q,history,name),captured)
  }
  function enter(){
- persist();draw();start=Date.now();send(q.steps[index].id);if(q.steps[index].type==='offer')send('complete')
+ persist();draw();start=Date.now();send(q.steps[index].id);if(q.steps[index].type==='offer'){send('complete');track('QuizComplete');track('ViewContent')}
  root.closest('.viewer')?.scrollTo(0,0)
  if(live)window.scrollTo(0,0)
  const loader=root.querySelector('.qload')
@@ -218,7 +219,7 @@ function player(root,quiz,live){
  if(!n||!phone&&!email||phone&&!/^\d{10,15}$/.test(phone)||email&&!/^\S+@\S+\.\S+$/.test(email)){msg.textContent='Informe o nome e um WhatsApp com DDD ou e-mail válido.';return}
  busy=true;const ok=await send('lead',{name:n,email,phone,consent:true});busy=false
  if(!ok){msg.textContent='Não foi possível salvar. Tente novamente ou desmarque a autorização para seguir.';return}
- captured=true;name=n.split(' ')[0]
+ captured=true;track('Lead');name=n.split(' ')[0]
  }
  if(s.type==='offer'){
  if(!live){msg.textContent='Prévia concluída. O checkout só abre no link publicado.';return}
@@ -231,6 +232,7 @@ function player(root,quiz,live){
  const dest=s.type==='question'?s.options.find((o,i)=>chosen.includes(i)&&o.next)?.next:null
  const next=dest?q.steps.findIndex(t=>t.id===dest):index+1
  if(next<=index||next>=q.steps.length){msg.textContent='Revise a próxima etapa no editor.';return}
+ if(index===0)track('QuizStart')
  send('next-'+s.id,{ms:Date.now()-start,answers:chosen})
  history.push({index,chosen});index=next;chosen=[];enter()
  }
@@ -239,7 +241,7 @@ const publicRoot=document.getElementById('quizRoot')
 if(publicRoot){
  publicRoot.className='qz';publicRoot.innerHTML='<div class="screen">Carregando…</div>'
  const api='/api/quiz/'+location.pathname.split('/').filter(Boolean).at(-1)
- fetch(api).then(r=>r.json()).then(({quiz,id})=>{document.title=quiz.title;player(publicRoot.firstChild,quiz,{id,api})}).catch(()=>publicRoot.firstChild.textContent='Quiz indisponível no momento.')
+ fetch(api).then(r=>r.json()).then(async({quiz,id})=>{document.title=quiz.title;try{await import('/vt-track.js');window.vtFunnel?.start()}catch{}player(publicRoot.firstChild,quiz,{id,api})}).catch(()=>publicRoot.firstChild.textContent='Quiz indisponível no momento.')
 }
 const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const slugify=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,54).replace(/^-|-$/g,'')

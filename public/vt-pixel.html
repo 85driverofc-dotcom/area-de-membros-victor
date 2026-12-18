@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Victor · Eventos</title>
+<script>
+(()=>{
+ const origins=['https://quiz.victordotrafego.com.br','https://checkout.victordotrafego.com.br']
+ if(parent===window||!document.cookie.split('; ').includes('vt_ads=yes'))return
+ const pixel='1521583295837361'
+ const fb=window.fbq=window._fbq=function(){if(fb.callMethod)fb.callMethod.apply(fb,arguments);else fb.queue.push(arguments)}
+ fb.push=fb;fb.loaded=true;fb.version='2.0';fb.queue=[]
+ fb('set','autoConfig',false,pixel)
+ fb('init',pixel)
+ const script=document.createElement('script');script.async=true;script.src='https://connect.facebook.net/en_US/fbevents.js';document.head.append(script)
+ addEventListener('message',e=>{
+ if(e.source!==parent||!origins.includes(e.origin)||!document.cookie.split('; ').includes('vt_ads=yes'))return
+ const {name,id,value}=e.data||{}
+ if(!['PageView','QuizStart','Lead','QuizComplete','ViewContent','InitiateCheckout','AddPaymentInfo','Purchase'].includes(name)||typeof id!=='string'||!/^(purchase-)?[a-f0-9-]{36}$/.test(id))return
+ if(name==='Purchase'&&(!Number.isFinite(value)||value<=0))return
+ fb(name.startsWith('Quiz')?'trackCustom':'track',name,name==='Purchase'?{currency:'BRL',value}:{},{eventID:id})
+ })
+ parent.postMessage('vt-ready','*')
+})()
+</script>

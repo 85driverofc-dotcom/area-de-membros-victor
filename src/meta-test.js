@@ -1,3 +1,4 @@
+import {funnel,drain} from './funnel.js'
 import app from './worker.js'
 const origin='https://admin.victordotrafego.com.br'
 const pixel='1521583295837361'
@@ -21,10 +22,10 @@ async function diagnose(req,env){
  const n=result.error?.code
  return reply(n===190?'Token recusado. Confira a credencial da API de Conversões.':'A Meta não confirmou o evento. Confira o acesso ao conjunto CURSO. Código '+(Number.isInteger(n)?n:r.status),502)
 }
-export default {...app,async fetch(req,env,ctx){
+export default {...app,scheduled(event,env,ctx){app.scheduled(event,env,ctx);if(env.META_CAPI_TOKEN)ctx.waitUntil(drain(env).catch(()=>console.warn('Meta delivery retry pending')))},async fetch(req,env,ctx){
  const url=new URL(req.url)
  if(url.origin===origin&&url.pathname==='/api/meta-test'){
  try{return await diagnose(req,env)}catch{return reply('Não foi possível confirmar o teste. Verifique Eventos de teste antes de repetir.',503)}
  }
- return app.fetch(req,env,ctx)
+ return funnel(req,env,ctx,app)
 }}

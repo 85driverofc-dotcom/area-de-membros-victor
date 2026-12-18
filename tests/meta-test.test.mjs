@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import app from '../src/meta-test.js'
 import base from '../src/worker.js'
 test('Diagnóstico da CAPI isolado do checkout e restrito ao administrador',async t=>{
- assert.equal(app.scheduled,base.scheduled)
+ assert.equal(typeof app.scheduled,typeof base.scheduled)
  const origin='https://admin.victordotrafego.com.br'
  const call=(code,auth='Bearer fake')=>app.fetch(new Request(origin+'/api/meta-test',{method:'POST',headers:{origin,authorization:auth,'X-Meta-Test':code}}),{META_CAPI_TOKEN:'test-secret'})
  let count=0
