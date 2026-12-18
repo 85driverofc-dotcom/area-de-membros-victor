@@ -611,7 +611,7 @@ export async function studio(root,token){
  }
  const single=['vsl','title','body','action','lead','load']
  function upload(video=false,j=''){
- return `<label>${video?'Vídeo MP4/WebM · 80 MB':'Imagem ou GIF · 10 MB'}<input type="file" data-upload="${j}" accept="${video?'video/mp4,video/webm':'image/jpeg,image/png,image/gif,image/webp'}"></label><small>Mídia pública por link desde o envio.</small>`
+ return `<label>${video?'Vídeo MP4/WebM · até 5 GB. Para retomar, selecione o mesmo arquivo neste navegador.':'Imagem ou GIF · 10 MB'}<input type="file" data-upload="${j}" accept="${video?'video/mp4,video/webm':'image/jpeg,image/png,image/gif,image/webp'}"></label><small>Mídia pública por link desde o envio.</small>`
  }
  function blockPanel(s){
  const list=blocks(s);bi=Math.min(bi,list.length-1)
@@ -663,13 +663,23 @@ export async function studio(root,token){
  if(j==null||!file||busy)return
  const target=j===''?blocks(q.steps[i])[bi]:q.steps[i].options[j]
  const video=target.kind==='video'
- if(!(video?['video/mp4','video/webm']:['image/png','image/jpeg','image/gif','image/webp']).includes(file.type)||file.size>(video?80:10)*1048576)return note('Confira o formato e o tamanho do arquivo.')
+ if(!video&&(!['image/png','image/jpeg','image/gif','image/webp'].includes(file.type)||file.size>10*1048576))return note('Use uma imagem de até 10 MB.')
  busy=true;editor.inert=true;note('Enviando…')
+ const meter=document.createElement('progress')
+ meter.max=100;meter.value=0;meter.setAttribute('aria-label','Envio do vídeo')
  try{
+ let data
+ if(video){
+ el.after(meter)
+ const {uploadVideo}=await import('/video-upload.js')
+ const key=await uploadVideo(file,{scope:'quiz',target:q.steps[i].id,token:()=>token,progress:(p,msg)=>{meter.value=p;note(msg||'Enviando · '+p+'%')}})
+ data={url:'/'+key}
+ }else{
  const r=await fetch('/quiz-media',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':file.type},body:file})
- const data=await r.json();if(!r.ok||!data.url)throw Error(data.error||'Falha no envio.')
- target[j===''?'src':'image']=data.url;mark();fields();show()
- }catch(err){note(err.message)}finally{busy=false;editor.inert=false}
+ data=await r.json();if(!r.ok||!data.url)throw Error(data.error||'Falha no envio.')
+ }
+  target[j===''?'src':'image']=data.url;mark();fields();show()
+ }catch(err){note(err.message)}finally{meter.remove();el.value='';busy=false;editor.inert=false}
  }
  editor.oninput=e=>{
  const el=e.target,d=el.dataset,s=q.steps[i]
