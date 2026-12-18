@@ -45,3 +45,15 @@ test('Visitantes não enviam mídia nem consultam contatos',async()=>{
  assert.equal((await app.fetch(req,{})).status,403)
  }
 })
+test('Domínio de quizzes isolado do admin e checkout, com compatibilidade de links antigos',async t=>{
+ const quiz='https://quiz.victordotrafego.com.br'
+ const get=url=>app.fetch(new Request(url),{SUPABASE_SERVER_KEY:'sb_secret_test'})
+ for(const url of [quiz+'/meu-quiz/?utm_source=meta',host+'/quiz/meu-quiz']){
+ const res=await get(url)
+ assert.equal(res.status,200)
+ assert.match(await res.text(),/quizRoot/)
+ }
+ for(const path of ['/','/api/quizzes','/checkout/trafego-descomplicado','/api/meta-ads','/aluno/index.html','/index.html'])assert.equal((await get(quiz+path)).status,404)
+ t.mock.method(globalThis,'fetch',()=>Response.json([{id:'test',live:{title:'Quiz'}}]))
+ assert.equal((await (await get(quiz+'/api/quiz/meu-quiz')).json()).quiz.title,'Quiz')
+})

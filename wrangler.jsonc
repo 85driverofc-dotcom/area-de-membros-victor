@@ -25,6 +25,10 @@
   "preview_urls": true,
   "routes": [
     {
+      "pattern": "quiz.victordotrafego.com.br",
+      "custom_domain": true
+    },
+    {
       "pattern": "alunos.victordotrafego.com.br",
       "custom_domain": true
     },

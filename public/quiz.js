@@ -192,7 +192,7 @@ function player(root,quiz,live){
  if(s.type==='offer'){
  if(!live){msg.textContent='Prévia concluída. O checkout só abre no link publicado.';return}
  busy=true;b.textContent='Abrindo checkout…'
- const url=new URL('/checkout/trafego-descomplicado',location.origin)
+ const url=new URL('/checkout/trafego-descomplicado','https://checkout.victordotrafego.com.br')
  for(const [k,v] of query)if(/^(utm_[a-z_]+|campaign_id|adset_id|ad_id|fbclid)$/.test(k)&&v.length<=500)url.searchParams.set(k,v)
  url.searchParams.set('quiz_id',live.id);url.searchParams.set('visit_id',visit)
  await Promise.race([send('checkout'),new Promise(r=>setTimeout(r,1600))]);location.assign(url);return
@@ -207,12 +207,12 @@ function player(root,quiz,live){
 const publicRoot=document.getElementById('quizRoot')
 if(publicRoot){
  publicRoot.className='qz';publicRoot.innerHTML='<div class="screen">Carregando…</div>'
- const api='/api/quiz/'+location.pathname.split('/')[2]
+ const api='/api/quiz/'+location.pathname.split('/').filter(Boolean).at(-1)
  fetch(api).then(r=>r.json()).then(({quiz,id})=>{document.title=quiz.title;player(publicRoot.firstChild,quiz,{id,api})}).catch(()=>publicRoot.firstChild.textContent='Quiz indisponível no momento.')
 }
 const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const slugify=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,54).replace(/^-|-$/g,'')
-const publicLink=x=>'https://checkout.victordotrafego.com.br/quiz/'+x.slug
+const publicLink=x=>'https://quiz.victordotrafego.com.br/'+x.slug
 function preview(root,q){
  const v=document.createElement('div');v.className='viewer'
  v.innerHTML='<div class="qbar"><b class="push">Prévia · sem registro de visitas</b><button>Fechar prévia</button></div><div class="screen"></div>'
@@ -328,7 +328,7 @@ export async function studio(root,token){
  $('#qSteps').innerHTML=`<div class="qbar">${btn('Versão A','A',q===base?'blue':'')}${btn(base.alt?'Versão B':'＋ Teste A/B','B',q!==base?'blue':'')}${base.alt?btn('Remover B','endB'):''}</div>${base.alt?'<small>Divisão aleatória 50/50 por sessão. Publicar inclui A e B.</small>':''}<h2>Etapas</h2>${q.steps.map((s,n)=>`<button draggable="true" class="step ${n===i?'blue':''}" data-index="${n}" data-act="select"><b>⠿ ${String(n+1).padStart(2,'0')}</b>${esc(s.name)}</button>`).join('')}
  <div class="qbar">${btn('↑','up')}${btn('↓','down')}${btn('Duplicar','duplicate')}${btn('Excluir','delete')}</div>
  <label>Adicionar etapa<select id="qType">${Object.entries(names).map(([k,v])=>'<option value="'+k+'" '+(k==='question'?'selected':'')+'>'+v+'</option>').join('')}</select></label>${btn('＋ Adicionar etapa','add')}
- <label>Endereço do quiz<input id="qSlug" maxlength="80" value="${esc(x.slug)}" ${x.id?'disabled':''}></label><small class="muted">Defina antes de salvar. O link fica fixo após o primeiro salvamento.</small>`
+ <label>Endereço do quiz<input id="qSlug" maxlength="80" value="${esc(x.slug)}" ${x.id?'disabled':''}></label><small class="muted">quiz.victordotrafego.com.br/ · Defina antes de salvar. O link fica fixo após o primeiro salvamento.</small>`
  }
  const single=['title','body','action','lead','load']
  function upload(video=false,j=''){

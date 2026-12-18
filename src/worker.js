@@ -252,6 +252,7 @@ return json({error:'Operação desconhecida.'},404);
 
 
 const ADMIN_ORIGIN='https://admin.victordotrafego.com.br';
+const QUIZ_ORIGIN='https://quiz.victordotrafego.com.br';
 const STORE_ORIGIN='https://checkout.victordotrafego.com.br';
 const STUDENT_URL='https://area-de-membros-victor.85driverofc.workers.dev/aluno/';
 
@@ -819,7 +820,7 @@ const qTypes={jpg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'
 async function quizMedia(req,url,env){
  const path=url.pathname;
  try{
- if([ADMIN_ORIGIN,STORE_ORIGIN].includes(url.origin)&&qMedia.test(path)&&['GET','HEAD'].includes(req.method)){
+ if([ADMIN_ORIGIN,STORE_ORIGIN,QUIZ_ORIGIN].includes(url.origin)&&qMedia.test(path)&&['GET','HEAD'].includes(req.method)){
  const key=path.slice(1),bucket=env.COURSE_MEDIA;
  const file=await bucket.get(key,{range:req.headers});
  if(!file)return new Response(null,{status:404});
@@ -860,7 +861,7 @@ function quizValid(q,publish){
 async function quizRoute(req,env,url){
  const path=url.pathname,manage=path==='/api/quizzes';
  const missing=()=>json({error:'Quiz indisponível.'},404);
- if(url.origin!==(manage?ADMIN_ORIGIN:STORE_ORIGIN))return missing();
+ if(manage?url.origin!==ADMIN_ORIGIN:![STORE_ORIGIN,QUIZ_ORIGIN].includes(url.origin))return missing();
  try{
  if(manage&&!await admin(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]))return json({error:'Acesso restrito.'},403);
  const slug=path.split('/').at(-1);
@@ -1011,10 +1012,11 @@ async function metaAds(req,env,url){
 export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;
 if(path==='/quiz-media'||path.startsWith('/quiz-media/'))return quizMedia(req,url,env);
 if(path==='/api/quizzes'||path.startsWith('/api/quiz/'))return quizRoute(req,env,url);
-if(url.origin===STORE_ORIGIN&&req.method==='GET'){
+if([STORE_ORIGIN,QUIZ_ORIGIN].includes(url.origin)&&req.method==='GET'){
  if(path==='/quiz.js')return env.ASSETS.fetch(req);
- if(/^\/quiz\/[a-z0-9-]{3,80}\/?$/.test(path))return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Victor do Tráfego</title><body style="margin:0;background:#081223;color:white"><main id="quizRoot"></main><script type="module" src="/quiz.js"></script></body></html>',{headers:{'Content-Type':'text/html;charset=UTF-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}})
+ if((url.origin===QUIZ_ORIGIN?/^\/[a-z0-9-]{3,80}\/?$/:/^\/quiz\/[a-z0-9-]{3,80}\/?$/).test(path))return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Victor do Tráfego</title><body style="margin:0;background:#081223;color:white"><main id="quizRoot"></main><script type="module" src="/quiz.js"></script></body></html>',{headers:{'Content-Type':'text/html;charset=UTF-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}})
 }
+if(url.hostname==='quiz.victordotrafego.com.br')return new Response(null,{status:404});
 if(path==='/api/meta-ads')return metaAds(req,env,url);
 if(url.origin===ADMIN_ORIGIN){
  if(path.startsWith('/aluno')||path.startsWith('/api/student/')||path.startsWith('/api/asaas/')&&path!=='/api/asaas/production-status')return new Response(null,{status:404});
