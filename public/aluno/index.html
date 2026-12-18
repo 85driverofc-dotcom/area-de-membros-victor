@@ -590,7 +590,9 @@ async function openLesson(p,l,autoPlay=false){
    v.ontimeupdate=()=>{if(!v.paused&&Date.now()-last>=12000)sync()};
    v.onended=()=>{if(playing===player){remember(l,true,v);update()}};
    v.onerror=()=>{if(playing===player)warn('Vídeo indisponível. Tente reabrir a aula ou fale com o suporte.')};
-   v.src='/api/student/file?key='+encodeURIComponent(l.video_key);article.append(v);
+   const network=navigator.connection
+   const light=network&&(network.saveData||['slow-2g','2g','3g'].includes(network.effectiveType)||network.downlink<3)
+   v.src='/api/student/file?key='+encodeURIComponent(l.video_key)+(light?'&quality=mobile':'');article.append(v);
    const speed=el('select');speed.setAttribute('aria-label','Velocidade de reprodução');
    for(const rate of [.75,1,1.25,1.5,1.75,2])speed.add(new Option(rate+'×',rate,false,rate===1));
    speed.onchange=()=>v.playbackRate=Number(speed.value);

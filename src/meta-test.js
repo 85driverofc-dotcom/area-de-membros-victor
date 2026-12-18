@@ -1,3 +1,4 @@
+import {usdQuote} from './exchange.js'
 import {videoUpload} from './video.js'
 import {tick} from './vsl.js'
 import {funnel,drain} from './funnel.js'
@@ -26,6 +27,7 @@ async function diagnose(req,env){
 }
 export default {...app,scheduled(event,env,ctx){app.scheduled(event,env,ctx);if(env.META_CAPI_TOKEN)ctx.waitUntil(drain(env).catch(()=>console.warn('Meta delivery retry pending')))},async fetch(req,env,ctx){
  const url=new URL(req.url)
+ if(url.origin===origin&&url.pathname==='/api/usd'&&req.method==='GET')return usdQuote()
  if(url.pathname.startsWith('/api/content/video/'))return videoUpload(req,env,url)
  if(url.pathname==='/api/quiz-vsl')return tick(req,env,url)
  if(url.origin===origin&&url.pathname==='/api/meta-test'){

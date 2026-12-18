@@ -333,15 +333,15 @@ function renderMetaAds(c){
  const defaults=columns.slice(),prefKey='ma.grid.1450112263228381.v1';
  const finance={orders:'Vendas pagas',gross:'Receita',fees:'Taxas',cost:'CPA pago',profit:'Saldo',margin:'Margem',realRoas:'ROAS pago'};
  Object.assign(labels,finance);
- let query='',status='',orderBy='spend',direction=-1,fx=0,brl=false;
+ let query='',status='',orderBy='spend',direction=-1,fx=0,brl=false,manual=false,quoteDate="";
  const picks=levels.map(()=>new Set());
  try{
  const pref=JSON.parse(localStorage.getItem(prefKey));
  if(pref?.columns?.length)columns=Object.keys(labels).filter(k=>pref.columns.includes(k));
  if(!columns.length)columns=defaults.slice();
- if(Number.isFinite(pref?.fx)&&pref.fx>0&&pref.fx<=1000){fx=pref.fx;brl=!!pref.brl}
+ if(Number.isFinite(pref?.fx)&&pref.fx>0&&pref.fx<=1000){manual=!!pref.manual;fx=pref.fx;brl=!!pref.brl}
  }catch{}
- function savePrefs(){try{localStorage.setItem(prefKey,JSON.stringify({columns,fx,brl}))}catch{}}
+ function savePrefs(){try{localStorage.setItem(prefKey,JSON.stringify({columns,fx,brl,manual}))}catch{}}
  function clearBelow(i){picks.slice(i+1).forEach(set=>set.clear())}
  function resetFilters(){query='';status=''}
  function moneyBR(v){return v==null?'—':v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
@@ -437,7 +437,7 @@ function renderMetaAds(c){
  }
  function controls(){
  const usd=report.account.currency==='USD';
- return (usd?'<div class="maTabs">'+button('US$','currency',0,!brl)+button('R$','currency',1,brl)+'<label>Cotação manual · US$ 1 = R$ <input inputmode="decimal" id="maFx" placeholder="0,00" value="'+(fx?String(fx).replace('.',','):'')+'"></label><button id="maApply">Aplicar</button></div>':'')+
+ return (usd?'<div class="maTabs">'+button('US$','currency',0,!brl)+button('R$','currency',1,brl)+'<label>'+(manual?'Manual':quoteDate?'BCB · '+esc(quoteDate)+' · estimativa':'Informe a cotação')+' · US$ 1 = R$ <input inputmode="decimal" id="maFx" placeholder="0,00" value="'+(fx?String(fx).replace('.',','):'')+'"></label><button id="maApply">Aplicar</button><button id="maAuto">Automática</button></div>':'')+
  '<small>Meta · '+(usd&&brl?'R$ estimados pela cotação informada':esc(report.account.currency))+' · Compras atribuídas pela plataforma.</small>'+
  (tab<=1?'<small>'+(report.paid?'Checkout · R$ por data de pagamento, somente pedidos pagos identificados. Saldo = receita − taxas − mídia. '+(usd&&!fx?'Informe a cotação para comparar os valores.':''):'Dados do checkout indisponíveis.')+'</small>':'')
  }
@@ -452,7 +452,15 @@ function renderMetaAds(c){
  try{
  const res=await fetch('/api/meta-ads?from='+from+'&to='+to+(test?'&test=1':''),{headers:{Authorization:'Bearer '+token},cache:'no-store'});
  const d=await res.json();if(id!==seq||!host.isConnected)return;
- if(!res.ok){error=d.error;connected=false}else{connected=true;if(!test)report=d}
+ if(!res.ok){error=d.error;connected=false}else{connected=true;if(!test){
+ if(!manual&&d.account?.currency==='USD'){
+ try{const r=await fetch('/api/usd',{signal:AbortSignal.timeout(3500)}),quote=await r.json()
+ if(id!==seq||!host.isConnected)return
+ if(r.ok&&quote.rate>0&&quote.rate<=1000){fx=quote.rate;quoteDate=quote.date}else throw Error()
+ }catch{if(id!==seq)return;fx=0;quoteDate='';brl=false}
+ }
+ report=d
+ }}
  }catch{if(id===seq){connected=false;error='Falha de conexão. Tente novamente.'}}
  finally{if(id===seq&&host.isConnected){loading=false;paint()}}
  }
@@ -475,12 +483,13 @@ function renderMetaAds(c){
  if(d.rank){direction=orderBy===d.rank?-direction:d.rank==='name'?1:-1;orderBy=d.rank}
  if(b.id==='maFinance')columns=['spend',...Object.keys(finance)];
  if(b.id==='maDefault')columns=defaults.slice();
+ if(b.id==='maAuto'){manual=false;savePrefs();return load()}
  if(d.currency!=null||b.id==='maApply'){
  if(d.currency==='0')brl=false;
  else{
  const input=$('maFx'),v=Number(input.value.trim().replace(',','.'));
  if(!(v>0&&v<=1000)){input.setCustomValidity('Informe uma cotação positiva.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
- fx=v;brl=true
+ if(b.id==='maApply'||v!==fx)manual=true;fx=v;brl=true
  }
  savePrefs()
  }
@@ -517,7 +526,7 @@ if(page==='Alunos'){renderStudents(c);return}
 if(page==='Checkouts'){renderCheckouts(c);return}
 if(page==='Quizzes'){
  const root=document.createElement('div');c.replaceChildren(root);
- import('/quiz.js').then(m=>{if(root.isConnected)m.studio(root,token)}).catch(()=>root.textContent='Atualize a página para abrir os quizzes.');return
+ import('/quiz.js').then(m=>{if(root.isConnected)m.studio(root,token,catalogCheckouts().map(({name,slug})=>({name,slug})))}).catch(()=>root.textContent='Atualize a página para abrir os quizzes.');return
 }
 if(page==='Meta Ads'){renderMetaAds(c);return}
 if(page==='Integrações'){renderIntegrations(c);return}
@@ -581,7 +590,7 @@ function editContent(t,row,parent){contentEdit={t,row,parent};let isModule=t==='
 $('contentCancel').onclick=()=>$('contentEditor').close();
 $('contentForm').onsubmit=async e=>{e.preventDefault();let b=e.target.querySelector('[type=submit]'),f=new FormData(e.target),{t,row,parent}=contentEdit,isModule=t==='course_modules',rows=isModule?modulesFor(parent):lessonsFor(parent);let payload={title:f.get('title').trim(),published:f.get('published')==='true',...(isModule?{description:f.get('body').trim(),product_id:parent}:{body:f.get('body').trim(),module_id:parent,release_days:Number(f.get('releaseDays'))})};if(!row)payload.position=rows.reduce((n,x)=>Math.max(n,x.position),-1)+1;b.disabled=true;try{let saved=await saveRecord(t,payload,row);if(!isModule)lessonId=saved.id;$('contentEditor').close();await refresh();notify('Conteúdo salvo.')}catch(e){$('contentError').textContent=e.message}finally{b.disabled=false}};
 async function deleteContent(t,row){if(t==='course_modules'&&lessonsFor(row.id).length){$('contentError').textContent='Exclua as aulas deste módulo primeiro.';return}if(t==='course_lessons'&&(filesFor(row.id).length||row.video_key)){$('contentError').textContent='Remova o vídeo e os materiais antes de excluir a aula.';return}if(!confirm('Excluir "'+row.title+'"?'))return;try{await removeRecord(t,row.id);if(lessonId===row.id)lessonId=null;$('contentEditor').close();await refresh();notify('Conteúdo excluído.')}catch(e){$('contentError').textContent=e.message}}
-function lessonPanel(l){let m=data.modules.find(m=>m.id===l.module_id),files=filesFor(l.id);return '<div class="card coursepanel"><div class="sectionhead"><div><small>'+esc(m?.title)+'</small><h2>'+esc(l.title)+'</h2></div>'+contentStatus(l.published)+'</div><div class="productstats"><span>'+(l.release_days?'Liberação após '+l.release_days+' dias':'Liberação imediata')+'</span></div><div class="actions"><button id="editLesson">Editar aula</button><button id="previewLesson">Prévia</button></div>'+(l.body?'<div class="coursebody">'+esc(l.body)+'</div>':'')+'<div class="sectionhead"><h2>Vídeo da aula</h2></div>'+(l.video_key?'<div class="fileline"><div class="grow"><strong>'+esc(l.video_name||'Vídeo MP4')+'</strong><small>Armazenamento privado</small></div><button id="playVideo">Assistir</button><button class="danger" id="removeVideo">Remover</button></div>':'<small>Nenhum vídeo enviado.</small>')+'<div class="uploadarea"><small>'+(l.video_key?'Substituir vídeo':'Enviar vídeo')+' · MP4 até 5 GB · Para retomar, selecione o mesmo vídeo neste navegador.</small><input type="file" id="videoFile" accept="video/mp4,.mp4"><button id="uploadVideo" class="primary">Enviar vídeo</button></div><div class="sectionhead"><h2>Materiais complementares</h2></div>'+files.map(f=>'<div class="fileline"><div class="grow"><strong>'+esc(f.title)+'</strong><small>PDF</small></div><button data-download="'+f.id+'">Baixar</button><button class="danger" data-remove-material="'+f.id+'">Remover</button></div>').join('')+'<div class="uploadarea"><label>Nome do material (opcional)<input id="materialTitle" maxlength="180" placeholder="Ex.: Apostila da aula"></label><input type="file" id="materialFile" accept="application/pdf,.pdf"><small>PDF até 25 MB</small><button id="uploadMaterial">+ Enviar PDF</button></div><div id="mediaStatus" class="status" role="status">Verificando armazenamento privado…</div><progress id="uploadProgress" max="100" value="0" hidden></progress></div>'}
+function lessonPanel(l){let m=data.modules.find(m=>m.id===l.module_id),files=filesFor(l.id);return '<div class="card coursepanel"><div class="sectionhead"><div><small>'+esc(m?.title)+'</small><h2>'+esc(l.title)+'</h2></div>'+contentStatus(l.published)+'</div><div class="productstats"><span>'+(l.release_days?'Liberação após '+l.release_days+' dias':'Liberação imediata')+'</span></div><div class="actions"><button id="editLesson">Editar aula</button><button id="previewLesson">Prévia</button></div>'+(l.body?'<div class="coursebody">'+esc(l.body)+'</div>':'')+'<div class="sectionhead"><h2>Vídeo da aula</h2></div>'+(l.video_key?'<div class="fileline"><div class="grow"><strong>'+esc(l.video_name||'Vídeo MP4')+'</strong><small>Armazenamento privado</small></div><button id="playVideo">Assistir</button><button class="danger" id="removeVideo">Remover</button></div>':'<small>Nenhum vídeo enviado.</small>')+'<div class="uploadarea"><small>'+(l.video_key?'Substituir vídeo':'Enviar vídeo')+' · MP4 até 5 GB · Para retomar, selecione o mesmo vídeo neste navegador.</small><input type="file" id="videoFile" accept="video/mp4,.mp4"><button id="uploadVideo" class="primary">Enviar vídeo</button></div>'+(l.video_key?'<label>Versão leve opcional · MP4 com a mesma duração<input type="file" id="mobileVideo" accept="video/mp4"></label>':'')+'<div class="sectionhead"><h2>Materiais complementares</h2></div>'+files.map(f=>'<div class="fileline"><div class="grow"><strong>'+esc(f.title)+'</strong><small>PDF</small></div><button data-download="'+f.id+'">Baixar</button><button class="danger" data-remove-material="'+f.id+'">Remover</button></div>').join('')+'<div class="uploadarea"><label>Nome do material (opcional)<input id="materialTitle" maxlength="180" placeholder="Ex.: Apostila da aula"></label><input type="file" id="materialFile" accept="application/pdf,.pdf"><small>PDF até 25 MB</small><button id="uploadMaterial">+ Enviar PDF</button></div><div id="mediaStatus" class="status" role="status">Verificando armazenamento privado…</div><progress id="uploadProgress" max="100" value="0" hidden></progress></div>'}
 async function media(op,opts={},params={}){let url='/api/content/'+op+'?'+new URLSearchParams(params),res=await fetch(url,{...opts,headers:{Authorization:'Bearer '+token,...(opts.headers||{})}});if(!res.ok){let b;try{b=await res.json()}catch{}throw Error(b?.error||'Armazenamento indisponível. Confira a integração R2.')}return res.json()}
 function mediaJson(op,body,params){return media(op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},params)}
 function mediaMessage(msg,error=false){let e=$('mediaStatus');if(e){e.textContent=msg;e.className='status'+(error?' error':'')}}
@@ -649,7 +658,18 @@ function customize(p){
  save.onclick=()=>change('PUT');remove.onclick=()=>change('DELETE');
  document.body.append(dlg);dlg.showModal();change('GET')
 }
-function wireLesson(l){$('editLesson').onclick=()=>editContent('course_lessons',l,l.module_id);$('previewLesson').onclick=()=>openPreview(currentCourse(),l.id);if($('playVideo'))$('playVideo').onclick=()=>openPreview(currentCourse(),l.id,true);if($('removeVideo'))$('removeVideo').onclick=()=>removeVideo(l);$('uploadVideo').onclick=()=>sendFile(l,'mp4');$('uploadMaterial').onclick=()=>sendFile(l,'pdf');$('lessonPanel').querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>downloadMaterial(filesFor(l.id).find(f=>f.id===b.dataset.download)));$('lessonPanel').querySelectorAll('[data-remove-material]').forEach(b=>b.onclick=()=>removeMaterial(filesFor(l.id).find(f=>f.id===b.dataset.removeMaterial)));let captured=l.id;media('status').then(()=>{mediaState=true;if(lessonId===captured&&page==='Área de membros')mediaMessage('Armazenamento privado conectado.')}).catch(e=>{mediaState=false;if(lessonId===captured&&page==='Área de membros')mediaMessage(e.message,true)})}
+function wireLesson(l){
+ if($('mobileVideo'))$('mobileVideo').onchange=async e=>{
+ const input=e.target,file=input.files[0];if(uploadBusy||!file)return
+ const productId=currentCourse().id
+ uploadBusy=true;input.disabled=true
+ try{
+ const {uploadVideo}=await import('/video-upload.js')
+ await uploadVideo(file,{scope:'lesson',target:l.id,productId,parentKey:l.video_key,token:()=>token,progress:(p,msg)=>mediaMessage(msg||'Enviando versão leve · '+p+'%')})
+ mediaMessage('Versão leve disponível para conexões lentas.')
+ }catch(err){mediaMessage(err.message,true)}finally{uploadBusy=false;input.disabled=false;input.value=''}
+ }
+ $('editLesson').onclick=()=>editContent('course_lessons',l,l.module_id);$('previewLesson').onclick=()=>openPreview(currentCourse(),l.id);if($('playVideo'))$('playVideo').onclick=()=>openPreview(currentCourse(),l.id,true);if($('removeVideo'))$('removeVideo').onclick=()=>removeVideo(l);$('uploadVideo').onclick=()=>sendFile(l,'mp4');$('uploadMaterial').onclick=()=>sendFile(l,'pdf');$('lessonPanel').querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>downloadMaterial(filesFor(l.id).find(f=>f.id===b.dataset.download)));$('lessonPanel').querySelectorAll('[data-remove-material]').forEach(b=>b.onclick=()=>removeMaterial(filesFor(l.id).find(f=>f.id===b.dataset.removeMaterial)));let captured=l.id;media('status').then(()=>{mediaState=true;if(lessonId===captured&&page==='Área de membros')mediaMessage('Armazenamento privado conectado.')}).catch(e=>{mediaState=false;if(lessonId===captured&&page==='Área de membros')mediaMessage(e.message,true)})}
 async function uploadPrivate(file,type,productId,onProgress,target){
  if(type==='mp4'){
  const {uploadVideo}=await import('/video-upload.js')
@@ -712,7 +732,8 @@ function storeIssue(x){
  if(!hasStoreLesson(x.product_id))return 'Publique uma aula com conteúdo disponível no primeiro dia.';
  if(x.status!=='ready')return 'Conclua a configuração em Editar.';
  if(!checkoutServer)return 'Verificando o servidor…';
- if(checkoutServer.rollout&&(x.id!==checkoutServer.rollout.checkout||x.product_id!==checkoutServer.rollout.product||x.offer_id||checkoutPrice(x)!==checkoutServer.rollout.price))return 'Esta oferta ainda não foi habilitada para vendas.';
+ if(!Number.isSafeInteger(checkoutPrice(x))||checkoutPrice(x)<1000||checkoutPrice(x)>10000000)return 'Confira o preço da oferta (R$ 10 a R$ 100.000).';
+ if(!x.allow_pix&&!x.allow_card)return 'Selecione Pix ou cartão.';
  if(!checkoutServer.enabled||x.allow_card&&!checkoutServer.card)return 'Confira as credenciais e a ativação dos pagamentos em Integrações.';
  return '';
 }
@@ -720,7 +741,8 @@ const storeUrl=x=>'https://checkout.victordotrafego.com.br/checkout/'+encodeURIC
 function saleTools(x){
  if(internalProduct(x.product_id))return '';
  const issue=storeIssue(x),live=x.sales_enabled&&!issue;
- return (issue?'<small>'+esc(issue)+'</small>':'')+
+ const checks=[['Produto e oferta ativos',checkoutProduct(x)?.active&&(!x.offer_id||checkoutOffer(x)?.active)],['Aula disponível no primeiro dia',hasStoreLesson(x.product_id)],['Checkout configurado',x.status==='ready'&&(x.allow_pix||x.allow_card)],['Pagamentos configurados',checkoutServer?.enabled&&(!x.allow_card||checkoutServer.card)]];
+ return '<details><summary>'+esc(issue||'Conferir requisitos')+'</summary>'+checks.map(([name,ok])=>'<div>'+(ok?'✓ ':'Pendente · ')+name+'</div>').join('')+'</details>'+
   (live?'<a href="'+esc(storeUrl(x))+'" target="_blank" rel="noopener" style="color:inherit;overflow-wrap:anywhere">'+esc(storeUrl(x))+'</a>':'')+
   '<div class="actions">'+(live?'<button class="primary" data-copy-sale="'+x.id+'">Copiar link</button>':'')+
   '<button data-switch-sale="'+x.id+'" '+(!x.sales_enabled&&issue?'disabled':'')+'>'+(x.sales_enabled?'Pausar vendas':'Publicar checkout')+'</button></div>';

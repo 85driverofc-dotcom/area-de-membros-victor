@@ -66,7 +66,9 @@ async function receive(req,env,url,visitor){
  const checkout=url.origin===shop&&/^\/checkout\/[a-z0-9-]{1,100}\/?$/.test(path)
  const isQuiz=(url.origin===quiz?/^\/[a-z0-9-]{3,80}\/?$/:/^\/quiz\/[a-z0-9-]{3,80}\/?$/).test(path)
  if(!(checkout?['PageView','InitiateCheckout','AddPaymentInfo']:isQuiz?['PageView','QuizStart','Lead','QuizComplete','ViewContent']:[]).includes(name))return respond(400)
- await send(env,name,id,url.origin+path,await matching(req,visitor))
+ const at=event.at??Date.now()
+ if(!Number.isSafeInteger(at)||at<Date.now()-86400000)return respond(400)
+ await send(env,name,id,url.origin+path,await matching(req,visitor),Math.min(at,Date.now()))
  return respond(204)
 }
 export async function funnel(req,env,ctx,app){
@@ -84,6 +86,8 @@ export async function funnel(req,env,ctx,app){
  headers.set('Referrer-Policy','no-referrer')
  return new Response(res.body,{status:res.status,headers})
  }
+ if(req.method==='POST'&&url.origin===shop&&['/api/checkout/order','/api/checkout/card-order'].includes(path)&&uuid.test(visitor)&&cookie(req,'vt_ads')==='yes'&&env.META_CAPI_TOKEN)
+ env={...env,deliveryContext:{visitor,matching:await matching(req,visitor)}}
  const res=await app.fetch(req,env,ctx)
  if(!res.ok)return res
  if(req.method==='POST'&&url.origin===shop&&/^\/api\/checkout\/(order|card-order|status)$/.test(path)&&uuid.test(visitor)&&cookie(req,'vt_ads')==='yes'&&env.META_CAPI_TOKEN){

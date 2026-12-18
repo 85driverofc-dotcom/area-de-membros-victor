@@ -1,3 +1,7 @@
+function playbackUrl(src){
+ const c=globalThis.navigator?.connection
+ return c&&(c.saveData||['slow-2g','2g','3g'].includes(c.effectiveType)||c.downlink<3)?src+'?quality=mobile':src
+}
 const isVsl=b=>b.kind==='video'&&b.vsl===true
 const stamp=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
 function schedule(b,key,label,child=false){
@@ -6,11 +10,11 @@ function schedule(b,key,label,child=false){
  (mode==='time'?'<label>Tempo em segundos · '+stamp(+b.delay||0)+'<input type="number" min="0" max="86400" step="1" data-prop="delay" value="'+esc(b.delay||0)+'"></label>':'')
 }
 function settings(b){
- return '<p class="muted">Reprodução automática começa sem som. O navegador pode exigir um toque.</p>'+Object.entries({autoPlay:'Reprodução automática',pause:'Mostrar pausa',seek:'Permitir avanço',speed:'Controle de velocidade',bar:'Barra de progresso',resume:'Continuar de onde parou'}).map(([key,label])=>'<label><input type="checkbox" data-prop="'+key+'" '+((b[key]??['autoPlay','pause','bar','resume'].includes(key))?'checked':'')+'> '+label+'</label>').join('')+schedule(b,'release','Liberar oferta')+'<small>Os blocos abaixo seguem esse horário. Selecione cada bloco para ajustar. Tempos maiores que o vídeo serão limitados ao final.</small>'
+ return '<p class="muted">Reprodução automática começa sem som. O navegador pode exigir um toque.</p>'+Object.entries({autoPlay:'Reprodução automática',pause:'Mostrar pausa',seek:'Permitir avanço',speed:'Controle de velocidade',bar:'Barra de progresso',resume:'Continuar de onde parou',openOnError:'Liberar a oferta se o vídeo falhar'}).map(([key,label])=>'<label><input type="checkbox" data-prop="'+key+'" '+((b[key]??['autoPlay','pause','bar','resume','openOnError'].includes(key))?'checked':'')+'> '+label+'</label>').join('')+schedule(b,'release','Liberar oferta')+'<small>Os blocos abaixo seguem esse horário. Selecione cada bloco para ajustar. Tempos maiores que o vídeo serão limitados ao final.</small>'
 }
 function vslMarkup(b){
  if(!b.src)return '<div class="qprice">▶ Vídeo de vendas · envie um MP4 ou WebM</div>'
- return '<div data-vsl style="text-align:center"><video playsinline preload="metadata" disablepictureinpicture style="display:block;max-height:70vh;background:#050914" src="'+esc(b.src)+'"></video>'+
+ return '<div data-vsl style="text-align:center"><video playsinline preload="metadata" disablepictureinpicture style="display:block;max-height:70vh;background:#050914" src="'+esc(playbackUrl(b.src))+'"></video>'+
  (b.bar!==false?'<progress aria-label="Progresso do vídeo" value="0" max="1" style="display:block;width:100%;height:7px;margin:9px 0;accent-color:var(--accent)"></progress>':'')+
  (b.seek?'<input aria-label="Posição do vídeo" type="range" min="0" max="1" step=".1" value="0" style="width:100%">':'')+
  '<div class="qbar" style="justify-content:center;margin-top:8px"><button type="button" data-play>▶ Assistir</button><button type="button" data-audio>Ativar som</button>'+
@@ -46,7 +50,7 @@ function attachVsl(root,s,ids,onOffer){
  function save(force=false){
  if(!duration||!started||disposed)return
  const n=finished?Math.ceil(duration):Math.floor(watched)
- if(!force&&last>=0&&n-last<10)return
+ if(!force&&last>=0&&n-last<4)return
  last=n
  if(key)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),ranges:ranges.slice(0,500),position:v.currentTime,finished}))}catch{}
  if(ids)fetch('/api/quiz-vsl',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({...ids,total:Math.ceil(duration),watched:n,visible_cta:shown,done:finished})}).catch(()=>{})
@@ -91,7 +95,15 @@ function attachVsl(root,s,ids,onOffer){
  else msg.textContent='Ainda há trechos não assistidos. Reveja o vídeo para liberar a oferta.'
  controls()
  }
- function error(){failed=true;msg.textContent='Vídeo indisponível. Você pode continuar abaixo.';reveal()}
+ function error(){
+ if(disposed)return
+ failed=b.openOnError!==false
+ msg.textContent=failed?'Vídeo indisponível. Você pode continuar abaixo. ':'Vídeo indisponível. '
+ const retry=document.createElement('button')
+ retry.type='button';retry.textContent='Tentar novamente'
+ retry.onclick=()=>{msg.textContent='Carregando…';if(duration)saved={ranges,position:previous,finished};duration=0;started=false;v.load()}
+ msg.append(retry);reveal()
+ }
  v.onerror=error
  function init(){
  if(duration||disposed)return
@@ -302,6 +314,18 @@ function vars(q,history,name){
  return {...values,nome:name||'você',pontos:score}
 }
 const consent='Autorizo Victor do Tráfego a guardar meus dados e entrar em contato sobre o curso por e-mail ou WhatsApp. Posso cancelar pelo mesmo canal.'
+function remaining(steps,start){
+ const lengths=[]
+ for(let i=steps.length-1;i>=start;i--){
+ const s=steps[i]
+ const routes=s.type==='question'&&s.options?.length?s.options:[{}]
+ lengths[i]=s.type==='offer'?1:1+Math.max(...routes.map(o=>{
+ const dest=o.next?steps.findIndex(t=>t.id===o.next):i+1
+ return lengths[dest>i?dest:i+1]||0
+ }))
+ }
+ return lengths[start]||1
+}
 function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},captured=false){
  const s=q.steps[index],question=s.type==='question',manual=s.multi||!s.auto
  const txt=v=>esc(String(v||'').replace(/\{\{([\w]+)\}\}/g,(_,k)=>Object.hasOwn(values,k)?values[k]:''))
@@ -316,7 +340,7 @@ function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},
  case 'heading':out='<h2>'+t+'</h2>';break
  case 'text':out='<p>'+t+'</p>';break
  case 'logo':case 'image':if(b.src)out='<img class="'+b.kind+'" src="'+esc(b.src)+'" alt="'+t+'">';break
- case 'video':if(isVsl(b))out=vslMarkup(b);else if(b.src)out='<video controls playsinline preload="metadata" src="'+esc(b.src)+'"></video>';break
+ case 'video':if(isVsl(b))out=vslMarkup(b);else if(b.src)out='<video controls playsinline preload="metadata" src="'+esc(playbackUrl(b.src))+'"></video>';break
  case 'quote':out='<blockquote>“'+t+'”<br><small>'+txt(b.author)+'</small></blockquote>';break
  case 'price':out='<div class="qprice"><b>'+t+'</b><p>'+txt(b.guarantee)+'</p></div>';break
  case 'score':out='<p class="qprice">'+txt(values.pontos>=Number(b.limit||0)?b.text:b.low)+'</p>';break
@@ -326,7 +350,8 @@ function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},
  }
  return out?'<div class="qb" data-block="'+i+'" style="text-align:'+(['left','right'].includes(b.align)?b.align:'center')+'">'+out+'</div>':''
  }).join('')
- return `<progress aria-label="Progresso" value="${index+1}" max="${q.steps.length}"></progress><i>${esc(q.brand)}</i>${content}${back?'<button class="back" data-back>‹ Voltar</button>':''}<small role="status" aria-live="polite"></small>`
+ const done=typeof back==="number"?back:index
+ return `<progress aria-label="Progresso" value="${done+1}" max="${done+remaining(q.steps,index)}"></progress><i>${esc(q.brand)}</i>${content}${back?'<button class="back" data-back>‹ Voltar</button>':''}<small role="status" aria-live="polite"></small>`
 }
 function player(root,quiz,live){
  let dispose=()=>{};root.cleanup=()=>dispose()
@@ -389,7 +414,7 @@ function player(root,quiz,live){
  if(b.closest('.qb')?.style.display==='none')return
  if(!live){msg.textContent='Prévia concluída. O checkout só abre no link publicado.';return}
  dispose();busy=true;b.textContent='Abrindo checkout…'
- const url=new URL('/checkout/trafego-descomplicado','https://checkout.victordotrafego.com.br')
+ const url=new URL('/checkout/'+encodeURIComponent(s.checkoutSlug||'trafego-descomplicado'),'https://checkout.victordotrafego.com.br')
  for(const [k,v] of query)if(/^(utm_[a-z_]+|campaign_id|adset_id|ad_id|fbclid)$/.test(k)&&v.length<=500)url.searchParams.set(k,v)
  url.searchParams.set('quiz_id',live.id);url.searchParams.set('visit_id',visit)
  await Promise.race([send('checkout'),new Promise(r=>setTimeout(r,1600))]);location.assign(url);return
@@ -416,7 +441,7 @@ function preview(root,q){
  v.innerHTML='<div class="qbar"><b class="push">Prévia · sem registro de visitas</b><button>Fechar prévia</button></div><div class="screen"></div>'
  root.append(v);v.querySelector('button').onclick=()=>{v.lastChild.cleanup?.();v.remove()};player(v.lastChild,q)
 }
-export async function studio(root,token){
+export async function studio(root,token,checkouts=[]){
  root.className='qz'
  async function api(body){
  if(body?.op==='vsl'){
@@ -631,6 +656,7 @@ export async function studio(root,token){
  if(['score','chart'].includes(k))out+=field(k==='score'?'Limite de pontos':'Máximo do gráfico','limit',true)
  if(k==='score')out+=field('Mensagem abaixo do limite','low')
  }
+ if(['video','vsl'].includes(k)&&b.src)out+='<label>Versão leve opcional · mesmo formato e duração<input type="file" data-upload="" data-mobile accept="video/mp4,video/webm"></label>'
  return out+'<label>Alinhamento<select data-prop="align">'+['center','left','right'].map((v,n)=>'<option value="'+v+'" '+(v===b.align?'selected':'')+'>'+['Centro','Esquerda','Direita'][n]+'</option>').join('')+'</select></label><small>Personalize com {{nome}}, {{negocio}}, {{objetivo}} ou {{pontos}}. Vincule as respostas em Lógica.</small>'
  }
  function swapBlock(from,to){
@@ -649,7 +675,11 @@ export async function studio(root,token){
  ${s.options.map((o,j)=>`<div class="choice"><input aria-label="Ícone ${j+1}" maxlength="12" data-opt="${j}" data-field="icon" value="${esc(o.icon)}"><input aria-label="Alternativa ${j+1}" maxlength="110" data-opt="${j}" data-field="text" value="${esc(o.text)}"><button aria-label="Remover alternativa" data-act="remove" data-index="${j}">×</button></div><details><summary>Foto e pontuação · ${esc(o.text)}</summary>${upload(false,j)}${o.image?'<button data-act="clearPhoto" data-index="'+j+'">Remover imagem</button>':''}<label>Pontos<input type="number" min="-1000" max="1000" data-opt="${j}" data-field="points" value="${esc(o.points||0)}"></label></details>`).join('')}
  ${btn('＋ Adicionar alternativa','option')}${s.multi?'':'<label><input type="checkbox" data-s="auto" '+(s.auto?'checked':'')+'> Avançar ao responder</label>'}`
  if(!ask||s.multi||!s.auto)html+=input('Texto do botão','cta',70)
- if(s.type==='offer')html+='<p class="muted">Checkout vinculado · Tráfego Descomplicado. Publicar o quiz não habilita vendas.</p>'
+ if(s.type==='offer'){
+ const slug=s.checkoutSlug||'trafego-descomplicado'
+ const choices=checkouts.some(c=>c.slug===slug)?checkouts:[{name:slug+' (verificar vínculo)',slug},...checkouts]
+ html+='<label>Checkout da oferta<select data-s="checkoutSlug">'+choices.map(c=>'<option value="'+esc(c.slug)+'" '+(slug===c.slug?'selected':'')+'>'+esc(c.name)+' · '+esc(c.slug)+'</option>').join('')+'</select></label><small>Publicar o quiz não habilita vendas.</small>'
+ }
  }else if(tab===1)html+=input('Marca','brand',70,true)+input('Ícone de capa','icon',12,true)+'<label>Cor do quiz<input type="color" data-q="color" value="'+esc(q.color)+'"></label>'
  else html+=ask?`<label>Salvar resposta como<select data-s="variable">${['','negocio','objetivo','desafio','experiencia','orcamento'].map(v=>'<option value="'+v+'" '+(s.variable===v?'selected':'')+'>'+(v?'{{'+v+'}}':'Nenhuma')+'</option>').join('')}</select></label>`+'<p>Próxima etapa por resposta</p>'+s.options.map((o,j)=>`<label>${esc(o.text)}<select data-opt="${j}" data-field="next"><option value="">Seguir ordem</option>${q.steps.slice(i+1).map(t=>'<option value="'+t.id+'" '+(o.next===t.id?'selected':'')+'>'+esc(t.name)+'</option>').join('')}</select></label>`).join('')+(s.multi?'<small>Vale o primeiro desvio na ordem das alternativas marcadas.</small>':''):'<p>'+(s.type==='offer'?'Encaminha ao checkout.':'Avança para a etapa seguinte.')+'</p>'
  if(tab===1)html+=`<label>Fundo<input type="color" data-q="bg" value="${esc(q.bg||'#07132b')}"></label><label>Fonte<select data-q="font">${['Sistema','Georgia','Arial'].map((v,n)=>'<option value="'+n+'" '+(+q.font===n?'selected':'')+'>'+v+'</option>').join('')}</select></label><label>Cantos arredondados<input type="range" data-q="radius" min="0" max="34" value="${esc(q.radius??12)}"></label>`
@@ -672,7 +702,8 @@ export async function studio(root,token){
  if(video){
  el.after(meter)
  const {uploadVideo}=await import('/video-upload.js')
- const key=await uploadVideo(file,{scope:'quiz',target:q.steps[i].id,token:()=>token,progress:(p,msg)=>{meter.value=p;note(msg||'Enviando · '+p+'%')}})
+ const key=await uploadVideo(file,{scope:'quiz',parentKey:el.hasAttribute('data-mobile')?target.src.slice(1):undefined,target:q.steps[i].id,token:()=>token,progress:(p,msg)=>{meter.value=p;note(msg||'Enviando · '+p+'%')}})
+ if(el.hasAttribute('data-mobile'))return note('Versão leve disponível para conexões lentas.')
  data={url:'/'+key}
  }else{
  const r=await fetch('/quiz-media',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':file.type},body:file})

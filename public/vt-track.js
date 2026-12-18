@@ -11,6 +11,35 @@
  function post(event){
  return fetch('/api/funnel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(event),keepalive:true}).catch(()=>null)
  }
+ // Uma chave por evento evita que abas sobrescrevam a fila umas das outras.
+ const prefix='vt-retry-',inflight=new Set()
+ function pending(){
+ try{return Object.keys(localStorage).filter(k=>k.startsWith(prefix)).sort()}catch{return []}
+ }
+ function drop(k){try{localStorage.removeItem(k)}catch{}}
+ async function deliver(row){
+ const {event,visitor}=row,k=prefix+event.at+'-'+event.id
+ if(!active||get('vt_ads')!=='yes'||visitor!==get('vt_vid')||Date.now()-event.at>=86400000)return drop(k)
+ if(inflight.has(k))return
+ inflight.add(k)
+ try{localStorage.setItem(k,JSON.stringify(row));pending().slice(0,-40).forEach(drop)}catch{}
+ const r=await post(event)
+ inflight.delete(k)
+ if(r&&(r.ok||r.status<500&&![408,429].includes(r.status)))return drop(k)
+ if(row.attempt<6&&active){
+ row.attempt++
+ setTimeout(()=>{try{if(!localStorage.getItem(k))return}catch{}deliver(row)},Math.min(60000,1500*2**row.attempt))
+ }
+ }
+ function retry(){
+ if(!active)return
+ for(const k of pending())try{
+ const row=JSON.parse(localStorage.getItem(k))
+ if(!row?.event?.id||row.event.name==='Purchase')drop(k)
+ else deliver({...row,attempt:0})
+ }catch{drop(k)}
+ }
+ window.addEventListener('online',retry)
  function pixel(data){
  if(ready)frame.contentWindow.postMessage(data,quiz)
  else queue.push(data)
@@ -24,7 +53,7 @@
  if(name.startsWith('Quiz')||['Lead','ViewContent'].includes(name))try{if(sessionStorage.getItem('vt-'+key))return;sessionStorage.setItem('vt-'+key,'1')}catch{}
  once.add(key)
  const id=name==='Purchase'?'purchase-'+key:uuid()
- if(name!=='Purchase')post({name,id,path:location.pathname})
+ if(name!=='Purchase')deliver({event:{name,id,path:location.pathname,at:Date.now()},visitor:get("vt_vid"),attempt:0})
  pixel({name,id,value})
  }
  const keys=['campaign_id','adset_id','ad_id','utm_source','utm_campaign','utm_medium','utm_content','utm_term','quiz_id','visit_id']
@@ -52,7 +81,7 @@
  if(!get('vt_vid'))put('vt_vid',uuid())
  if(!get('_fbp'))put('_fbp','fb.1.'+Date.now()+'.'+crypto.getRandomValues(new Uint32Array(1))[0])
  attribution()
- active=true
+ active=true;retry()
  frame=document.createElement('iframe');frame.hidden=true;frame.title='Medição de anúncios';frame.referrerPolicy='no-referrer';frame.src=quiz+'/vt-pixel';document.body.append(frame)
  emit('PageView')
  if(checkout){put('vt_checkout',location.pathname.split('/')[2],1);emit('InitiateCheckout')}
@@ -71,7 +100,7 @@
  put('vt_ads',choice)
  if(choice==='yes')activate()
  else{
- active=false;frame?.remove();frame=null;ready=false;queue=[]
+ active=false;pending().forEach(drop);frame?.remove();frame=null;ready=false;queue=[]
  if(get('vt_vid'))post({name:'revoke'})
  for(const k of ['vt_checkout','vt_vid','vt_source','_fbp','_fbc'])put(k,'',0)
  }

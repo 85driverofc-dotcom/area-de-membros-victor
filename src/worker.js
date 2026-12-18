@@ -433,6 +433,7 @@ if(key.startsWith('art/')){
 }
 if(!objectKey.test(key)||!catalog.courses.some(p=>p.modules.some(m=>m.lessons.some(l=>l.video_key===key||l.materials.some(t=>t.key===key)))))return json({error:'Conteúdo não liberado.'},403);
 if(!env.COURSE_MEDIA)return json({error:'Arquivo indisponível.'},503);
+if(key.endsWith('.mp4')&&url.searchParams.get('quality')==='mobile'&&await env.COURSE_MEDIA.head('mobile/'+key))key='mobile/'+key;
 let obj=await env.COURSE_MEDIA.head(key);if(!obj)return json({error:'Arquivo não encontrado.'},404);
 let headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Content-Type':key.endsWith('.mp4')?'video/mp4':'application/pdf','Content-Disposition':key.endsWith('.pdf')?'attachment; filename="material.pdf"':'inline'});
 let range=req.headers.get('Range'),offset=0,length=obj.size,status=200;
@@ -447,9 +448,8 @@ return json({error:'Operação desconhecida.'},404)
 const checkoutSlug=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const checkoutSecret=/^[a-f0-9]{64}$/;
 const checkoutOrderFields='id,provider_id,provider_customer_id,provider_installment_id,installment_count,amount_cents,fee_cents,payment_method,checkout_id,status,paid_at,checkout_started_at';
-// Production rollout is scoped to one offer. Publication also requires explicit opt-in in the database.
-const rollout={checkout:'2f4e9a77-10cb-4672-b182-6316d2483948',product:'70ff31e7-f90f-4452-9bdd-7de443bb1a22',price:9700};
-const allowedOffer=(c,price)=>c?.id===rollout.checkout&&c.product_id===rollout.product&&!c.offer_id&&price===rollout.price;
+
+const allowedOffer=(c,price)=>!!c?.id&&!!c.product_id&&![cardTestProduct,'e1a00000-0000-4000-8000-000000000001'].includes(c.product_id)&&c.sales_enabled===true&&c.status==='ready'&&Number.isSafeInteger(price)&&price>=1000&&price<=10000000;
 const publicCheckoutEnabled=env=>String(env.CHECKOUT_PUBLIC_ENABLED??'true').toLowerCase()==='true'&&!!env.ASAAS_API_KEY&&!env.ASAAS_API_KEY.startsWith('$aact_hmlg_')&&!!env.ASAAS_WEBHOOK_TOKEN&&env.ASAAS_WEBHOOK_TOKEN.length>=32&&!!serverKeyHeaders(env)&&accessMailEnabled(env);
 
 const directCardEnabled=env=>String(env.CHECKOUT_DIRECT_CARD_ENABLED??'true').toLowerCase()==='true'&&publicCheckoutEnabled(env);
@@ -700,12 +700,8 @@ async function lookupUnboundCheckout(env,o){
 // Recover a pending commercial order after a closed browser or a lost provider response. Never repeat a POST.
 async function reconcileStore(env){
  if(!env.ASAAS_API_KEY||!serverKeyHeaders(env))return;
- const now=Date.now(),since=new Date(now-48*3600000).toISOString(),before=new Date(now-60000).toISOString();
- const rows=await serverDb(env,'orders?select='+checkoutOrderFields+'&checkout_token_hash=not.is.null&status=eq.pending&provider_customer_id=not.is.null&checkout_started_at=gt.'+since+'&checkout_started_at=lt.'+before+'&order=checkout_started_at.desc&limit=100');
- if(!rows?.length)return;
- const offset=(Math.floor(now/300000)*5)%rows.length;
- for(let i=0;i<Math.min(rows.length,5);i++){
-   const o=rows[(i+offset)%rows.length];
+ const rows=await serverDb(env,'rpc/claim_store_checks',{method:'POST',body:'{}'});
+ for(const o of rows||[]){
    try{const p=await lookupUnboundCheckout(env,o);if(p)await checkoutResult(env,o,p,false,null)}
    catch{console.warn('Commercial order reconciliation pending')}
  }
@@ -732,7 +728,7 @@ try{
 if(op==='admin-state'&&req.method==='GET'){
  const token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];
  if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);
- return json({enabled:publicCheckoutEnabled(env)&&(url.origin===ADMIN_ORIGIN||url.origin===new URL(STUDENT_URL).origin),card:directCardEnabled(env),rollout});
+ return json({enabled:publicCheckoutEnabled(env)&&(url.origin===ADMIN_ORIGIN||url.origin===new URL(STUDENT_URL).origin),card:directCardEnabled(env)});
 }
 if((op==='order'||op==='card-order'||(op==='config'&&url.searchParams.get('preview')!=='1'&&url.searchParams.get('cardtest')!=='1'))&&!(op==='config'&&url.origin===ADMIN_ORIGIN)&&url.origin!==STORE_ORIGIN&&url.origin!==new URL(STUDENT_URL).origin)return json({error:'Checkout indisponível.'},404);
 if(op==='preview'&&req.method==='POST'){let token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/)?.[1];if(!await admin(token))return json({error:'Acesso administrativo necessário.'},401);let slug=url.searchParams.get('slug')||'';if(slug.length>100||!checkoutSlug.test(slug))return json({error:'Checkout inválido.'},400);let test=url.searchParams.get('cardtest')==='1';if(test&&slug!=='homologacao-cartao-interna-e1a')return json({error:'Teste inválido.'},400);return json({url:'/checkout/'+slug+(test?'?cardtest=1':'?preview=1')},200,{'Set-Cookie':previewCookie(token)})}
@@ -774,21 +770,17 @@ let problem=checkoutFieldError(b);
 if(problem)return json({field:problem[0],error:problem[1]},400);
 let directCard=method==='card'?parseDirectCard(b,req,email,phone):null;
 if(method==='card'&&(!directCard||!/^\d{10,11}$/.test(phone)))return json({error:'Confira os dados do cartão e endereço do titular.'},400);
-let checkoutRow=(await serverDb(env,'checkouts?select=id,offer_id,product_id&sales_enabled=eq.true&status=eq.ready&slug=eq.'+encodeURIComponent(slug)+'&limit=1'))?.[0];if(!allowedOffer(checkoutRow,b.amountCents))return json({error:'Checkout indisponível.'},409);
+let checkoutRow=await getCheckoutConfig(env,slug,false);if(!checkoutRow||checkoutRow.amountCents!==b.amountCents||count>checkoutRow.maxInstallments||!(method==='pix'?checkoutRow.allowPix:checkoutRow.allowCard))return json({error:'Checkout indisponível ou preço alterado. Atualize a página.'},409);
 let ipHash=await sha256hex(env.SUPABASE_SERVER_KEY+'|checkout|'+(req.headers.get('CF-Connecting-IP')||'unknown')),secretHash=await sha256hex(b.secret);
-let reserved=await serverDb(env,'rpc/reserve_store_order',{method:'POST',body:JSON.stringify({p_count:count,p_order:b.id,p_secret_hash:secretHash,p_ip_hash:ipHash,p_slug:slug,p_method:method,p_name:name,p_email:email,p_phone:phone,p_expected:b.amountCents})});
+const src={},safeId=v=>typeof v==='string'&&/^[0-9]{5,24}$/.test(v)?v:null;
+if(uuid.test(b.quizSource?.id)&&uuid.test(b.quizSource?.visit))Object.assign(src,{quiz_id:b.quizSource.id,visit:b.quizSource.visit});
+if(safeId(b.metaSource?.ad_id))for(const k of ['ad_id','adset_id','campaign_id'])src[k]=safeId(b.metaSource[k]);
+if(env.deliveryContext)src.delivery={...env.deliveryContext,source_url:STORE_ORIGIN+'/checkout/'+slug};
+const tracked=Object.keys(src).length>0;
+let reserved=await serverDb(env,tracked?'rpc/reserve_tracked_order':'rpc/reserve_store_order',{method:'POST',body:JSON.stringify({p_source:tracked?src:undefined,p_count:count,p_order:b.id,p_secret_hash:secretHash,p_ip_hash:ipHash,p_slug:slug,p_method:method,p_name:name,p_email:email,p_phone:phone,p_expected:b.amountCents})});
 if(reserved?.error){let errors={price_changed:'O preço mudou. Atualize a página antes de continuar.',pending_order:'Já há um pedido aberto para este e-mail. Consulte o pedido anterior ou aguarde antes de tentar novamente.',rate_limit:'Muitas tentativas. Aguarde alguns minutos.',unavailable:'Checkout indisponível.',conflict:'Pedido divergente.',invalid:'Dados inválidos.'};return json({error:errors[reserved.error]||'Não foi possível reservar o pedido.'},reserved.error==='rate_limit'?429:409)}
 o=await findCheckoutOrder(env,b.id,b.secret);if(!o||reserved?.id!==b.id||o.amount_cents!==b.amountCents||o.installment_count!==count||o.payment_method!==method)throw Error('Order reservation unavailable');
 if(!reserved.claimed){let p=await lookupUnboundCheckout(env,o);return json(await checkoutResult(env,o,p,true,ctx))}
-if(uuid.test(b.quizSource?.id)&&uuid.test(b.quizSource?.visit)){
- const source={order_id:o.id,quiz_id:b.quizSource.id,visit:b.quizSource.visit};
- ctx.waitUntil(serverDb(env,'victor_quiz_orders',{method:'POST',body:JSON.stringify(source)}).catch(()=>console.warn('Quiz attribution unavailable')))
-}
-if(b.metaSource?.ad_id){
- const safeId=v=>typeof v==='string'&&/^[0-9]{5,24}$/.test(v)?v:null;
- const source={order_id:o.id,ad_id:safeId(b.metaSource.ad_id),adset_id:safeId(b.metaSource.adset_id),campaign_id:safeId(b.metaSource.campaign_id)};
- if(source.ad_id)ctx.waitUntil(serverDb(env,'meta_order_source',{method:'POST',body:JSON.stringify(source)}).catch(()=>console.warn('Meta attribution unavailable')));
-}
 let ref='victor-customer-'+o.id,stage='customer';
 try{
 let customer=await liveAsaas(env,'/customers',{method:'POST',body:JSON.stringify({name,email,cpfCnpj:cpf,mobilePhone:phone,notificationDisabled:true,externalReference:ref})});
@@ -821,7 +813,8 @@ async function quizMedia(req,url,env){
  const path=url.pathname;
  try{
  if([ADMIN_ORIGIN,STORE_ORIGIN,QUIZ_ORIGIN].includes(url.origin)&&qMedia.test(path)&&['GET','HEAD'].includes(req.method)){
- const key=path.slice(1),bucket=env.COURSE_MEDIA;
+ let key=path.slice(1),bucket=env.COURSE_MEDIA;
+ if(url.searchParams.get('quality')==='mobile'&&await bucket.head('mobile/'+key))key='mobile/'+key;
  const file=await bucket.get(key,{range:req.headers});
  if(!file)return new Response(null,{status:404});
  const headers={'Content-Type':qTypes[path.split('.').pop()],'X-Content-Type-Options':'nosniff','Cache-Control':'public,max-age=86400,immutable','Accept-Ranges':'bytes','Content-Security-Policy':"default-src 'none'; sandbox"};
@@ -841,6 +834,7 @@ const qConsent='Autorizo Victor do Tráfego a guardar meus dados e entrar em con
 const qRate=new Map();
 function validBlocks(s,publish){
  const media=v=>!v||typeof v==='string'&&qMedia.test(v);
+ if(s.checkoutSlug&&(!checkoutSlug.test(s.checkoutSlug)||s.checkoutSlug.length>100))return false;
  if(!s.options.every(o=>media(o.image)&&Number.isFinite(+(o.points||0))&&Math.abs(+(o.points||0))<=1000))return false;
  if(!s.blocks)return true;
  const blocks=s.blocks;
@@ -1066,7 +1060,7 @@ let range=req.headers.get('Range'),offset=0,length=obj.size,status=200;
 if(range){let m=range.match(/^bytes=(\d*)-(\d*)$/);if(!m||(!m[1]&&!m[2]))return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+obj.size}});if(!m[1]){length=Math.min(obj.size,Number(m[2]));offset=obj.size-length}else{offset=Number(m[1]);length=Math.min(obj.size-1,m[2]?Number(m[2]):obj.size-1)-offset+1}if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||offset>=obj.size||length<=0)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+obj.size}});status=206;headers.set('Content-Range','bytes '+offset+'-'+(offset+length-1)+'/'+obj.size)}
 let file=await env.COURSE_MEDIA.get(key,range?{range:{offset,length}}:undefined);if(!file)return json({error:'Arquivo não encontrado.'},404);headers.set('Content-Length',String(length));return new Response(file.body,{status,headers})}
 if(op==='delete'&&method==='DELETE'){
-let enc=encodeURIComponent(key);let [l,m]=await Promise.all([query(token,'course_lessons?select=id&video_key=eq.'+enc+'&limit=1'),query(token,'lesson_materials?select=id&object_key=eq.'+enc+'&limit=1')]);if(l.length||m.length)return json({error:'Arquivo ainda vinculado.'},409);await env.COURSE_MEDIA.delete(key);return json({ok:true})}
+let enc=encodeURIComponent(key);let [l,m]=await Promise.all([query(token,'course_lessons?select=id&video_key=eq.'+enc+'&limit=1'),query(token,'lesson_materials?select=id&object_key=eq.'+enc+'&limit=1')]);if(l.length||m.length)return json({error:'Arquivo ainda vinculado.'},409);if(key.endsWith('.mp4'))await env.COURSE_MEDIA.delete('mobile/'+key);await env.COURSE_MEDIA.delete(key);return json({ok:true})}
 let uploadId=url.searchParams.get('uploadId');if(!uploadId||uploadId.length>2048)return json({error:'Envio inválido.'},400);let upload=env.COURSE_MEDIA.resumeMultipartUpload(key,uploadId);
 if(op==='part'&&method==='PUT'){
 let n=Number(url.searchParams.get('number')),len=Number(req.headers.get('Content-Length'));if(!Number.isInteger(n)||n<1||n>64||!Number.isInteger(len)||len<1||len>CHUNK||!req.body)return json({error:'Parte inválida.'},400);return json(await upload.uploadPart(n,req.body))}

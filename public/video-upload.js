@@ -43,12 +43,12 @@ export async function fastStart(file){
 }
 const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('')
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-export async function uploadVideo(file,{scope,productId,target,token,progress}){
+export async function uploadVideo(file,{scope,productId,target,parentKey,token,progress}){
  const ext=file.name.split('.').pop().toLowerCase()
  if(!file.size||file.size>max||!(ext==='mp4'||scope==='quiz'&&ext==='webm'))throw Error('Selecione '+(scope==='quiz'?'MP4 ou WebM':'MP4')+' de até 5 GB.')
  progress(0,'Preparando vídeo…')
  const source=ext==='mp4'?await fastStart(file):file
- const key='vt-upload:'+await digest(new Blob([JSON.stringify([scope,productId,target,file.name,file.size,file.lastModified]),source.slice(0,65536),source.slice(-65536)]))
+ const key='vt-upload:'+await digest(new Blob([JSON.stringify([scope,productId,target+(parentKey||""),file.name,file.size,file.lastModified]),source.slice(0,65536),source.slice(-65536)]))
  let state
  const clear=()=>{try{localStorage.removeItem(key)}catch{}}
  const persist=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{}}
@@ -80,7 +80,7 @@ export async function uploadVideo(file,{scope,productId,target,token,progress}){
  if(state.parts[i].hash!==await digest(source.slice(i*state.chunk,(i+1)*state.chunk))){state=null;clear();break}
  }
  }else state=null
- if(!state){state={...await request('init',{scope,productId,ext,size:file.size}),parts:[]};persist()}
+ if(!state){state={...await request('init',{scope,productId,parentKey,ext,size:file.size}),parts:[]};persist()}
  const {parts,chunk}=state
  const percent=()=>Math.min(99,Math.floor(parts.length*chunk/source.size*100))
  if(parts.length)progress(percent(),'Retomando · '+percent()+'%')

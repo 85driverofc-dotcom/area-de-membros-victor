@@ -26,7 +26,16 @@ export async function videoUpload(req,env,url){
  const {scope,productId,ext,size}=data
  if(!['quiz','lesson'].includes(scope)||!Number.isSafeInteger(size)||size<1||size>max||!(ext==='mp4'||scope==='quiz'&&ext==='webm'))return fail(400,'Confira o formato e o limite de 5 GB.')
  if(scope==='lesson'&&(!uuid.test(productId)||!await allowed(auth,'products?select=id&id=eq.'+productId)))return fail(404,'Produto não encontrado.')
- const key=(scope==='quiz'?'quiz-media/':'courses/'+productId+'/')+crypto.randomUUID()+'.'+ext
+ const prefix=scope==='quiz'?'quiz-media/':'courses/'+productId+'/'
+ let key=prefix+crypto.randomUUID()+'.'+ext
+ if(data.parentKey!=null){
+ const parent=data.parentKey
+ if(typeof parent!=='string'||!parent.startsWith(prefix)||!parent.endsWith('.'+ext)||!uuid.test(parent.slice(prefix.length,-ext.length-1)))return fail(400,'Use o mesmo formato do vídeo original.')
+ const original=await bucket.head(parent)
+ if(!original||size>=original.size)return fail(400,'Selecione uma versão menor do vídeo original.')
+ key='mobile/'+parent
+ if(await bucket.head(key))return fail(409,'Versão leve já enviada. Substitua o original para enviar outra.')
+ }
  const upload=await bucket.createMultipartUpload(key,{httpMetadata:{contentType:'video/'+ext},customMetadata:{expectedSize:String(size)}})
  const ticket={key,size,uploadId:upload.uploadId,until:Date.now()+6*86400000}
  ticket.signature=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC',secret,payload(ticket)))))
