@@ -55,7 +55,38 @@ const css=`
 .qz .viewer a{color:#88c8ff}.qz .report{max-width:1050px;margin:auto}
 .qz .qload{color:#99cdff;font-size:18px}
 @media(prefers-reduced-motion:no-preference){.qz .viewer .qb,#quizRoot .qb{animation:quizIn .22s ease-out}.qz .qload{animation:quizIn .5s infinite alternate}}
-@keyframes quizIn{from{opacity:.4;transform:translateY(5px)}}
+@keyframes quizIn{from{opacity:.4;transform:translateY(5px)}}.qz .qtiles{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));max-width:1580px;align-items:start}
+.qz .qtile{min-width:0;border-radius:16px;border:1px solid #273853;background:#101c2e;position:relative}
+.qz .qtile:hover{border-color:#42689b}
+.qz .qthumb{position:relative;display:block;width:100%;height:139px;overflow:hidden;padding:0;border:0;border-radius:15px 15px 0 0;background:linear-gradient(120deg,#1e416f,#142644)}
+.qz .qthumb .screen{width:370px;min-height:320px;margin:0;position:absolute;top:9px;left:50%;transform:translateX(-50%) scale(.53);transform-origin:top center;pointer-events:none;gap:9px;justify-content:flex-start}
+.qz .qthumb .screen h1{font-size:26px}
+.qz .qthumb>span{position:absolute;bottom:9px;right:10px;background:#081226e8;color:white;padding:5px 10px;border-radius:18px;font-size:12px}
+.qz .qthumb:hover>span{background:#1764ed}
+.qz .qinfo{padding:14px;min-width:0}
+.qz .qinfo h3{font-size:16px;margin:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qz .qline{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.qz .qmore{margin-left:auto}.qz .qline button{padding:8px 11px;font-size:13px}
+.qz .qnums{display:flex;justify-content:space-between;gap:10px;border-block:1px solid #26354b;margin:12px 0;padding:11px 0}
+.qz .qnums b,.qz .qmetrics b{display:block;font-size:16px;color:#f2f7ff;margin-top:3px}
+.qz .qmetrics{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:16px 0 21px}
+.qz .qmetrics>div{padding:14px}.qz .qmetrics b{font-size:21px}.qz .qmetrics>div:last-child b{color:#68e1c4}
+.qz .qnav{border-bottom:1px solid #253650;margin-bottom:14px;display:flex;flex-wrap:wrap}
+.qz .qnav button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:12px;background:transparent;color:#aabdd6}
+.qz .qnav button.current{border-color:#529eff;color:#8cc3ff}
+.qz .qmenu{position:absolute;right:12px;bottom:56px;width:180px;background:#14243c;border-radius:12px;padding:6px;z-index:5;box-shadow:0 9px 30px #0007}
+.qz .qmenu button{display:block;width:100%;text-align:left;border:0;background:transparent}
+.qz .qmenu button:hover{background:#203a60}
+.qz .qtiles.rows{grid-template-columns:1fr}
+.qz .rows .qtile,.qz .rows .qinfo{display:flex;align-items:center;gap:15px}
+.qz .rows .qmenu{bottom:5px;right:76px}.qz .qtile:has(.qmenu:not([hidden])){z-index:6}.qz .rows .qthumb{width:155px;height:110px;border-radius:15px 0 0 15px;flex-shrink:0}
+.qz .rows .qinfo{flex:1;justify-content:space-between}.qz .rows .qname{flex:1;min-width:0}
+.qz .rows .qnums{border:0;gap:25px}
+.qz .qtrack{display:block;height:6px;background:#243955;border-radius:9px;margin-top:8px}
+.qz .qtrack i{display:block;background:linear-gradient(90deg,#387eff,#28dbdc);height:100%;border-radius:9px}
+@media(max-width:1150px){.qz .qmetrics{grid-template-columns:repeat(3,1fr)}.qz .rows .qinfo{display:block}.qz .rows .qnums{margin:0;justify-content:start}.qz .rows .qthumb{width:25%}}
+@media(max-width:720px){.qz .qmetrics{grid-template-columns:repeat(2,1fr)}.qz .rows .qthumb{display:none}.qz .qnav button{padding:9px 6px;font-size:13px}.qz .qbar input{max-width:100%}.qz .qtiles{grid-template-columns:1fr}}
+
 `
 const style=document.createElement('style');style.textContent=css;document.head.append(style)
 function step(type,name=names[type],title='',options=[],body=''){
@@ -221,38 +252,106 @@ function preview(root,q){
 export async function studio(root,token){
  root.className='qz'
  async function api(body){
+ if(['gallery','contacts','insights','archive'].includes(body?.op)){
+ const params={op:body.op,qid:body.id,revision:body.rev,first_day:body.from,last_day:body.to,skip_rows:body.offset}
+ const r=await fetch('https://ffqrlhjwltzjgixtywcr.supabase.co/rest/v1/rpc/quiz_admin_gallery',{method:'POST',headers:{apikey:'sb_publishable_hXN8NYjSggNt8KzBhUGCJw_38mbgrKU',Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(params),cache:'no-store'})
+ if(!r.ok)throw Error(r.status===401?'Entre novamente no painel.':'Não foi possível concluir a operação. Atualize a lista e tente novamente.')
+ return r.json()
+ }
  const r=await fetch('/api/quizzes',{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body?JSON.stringify(body):undefined,cache:'no-store'})
  const d=await r.json();if(!r.ok)throw Error(d.error);return d
  }
  const btn=(text,action,cls='')=>`<button class="${cls}" data-act="${action}">${text}</button>`
- let items=[],filter='',search=''
+ let items=[],filter='',search='',page=0,rows=false,period='all',from='',to='',request=0
+ const date=v=>new Date(v).toLocaleDateString('pt-BR',{timeZone:'America/Fortaleza'})
+ const pct=(v,n)=>n?(100*v/n).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—'
+ function range(){
+ const day=n=>new Date(Date.now()-10800000-n*86400000).toISOString().slice(0,10)
+ if(period==='all')return {}
+ if(period==='custom')return {from,to}
+ return {from:period==='month'?day(0).slice(0,8)+'01':day(+period),to:day(period==='1'?1:0)}
+ }
  async function home(){
+ const seq=++request
  root.onclick=null;root.innerHTML='Carregando quizzes…'
- try{items=await api()}catch(e){root.textContent=e.message;return}
- const total=fn=>items.reduce((n,x)=>n+(fn(x)||0),0)
- root.innerHTML=`<div class="qbar"><span class="push muted">Totais acumulados · sessões por aba</span>${btn('Modelo de 12 etapas','course')}${btn('＋ Novo quiz','new','blue')}</div>
- <div class="grid stats">${[['Visitas',total(x=>x.stats?.visit)],['Conclusões',total(x=>x.stats?.complete)],['Vendas pagas',total(x=>x.paid.sales)],['Faturamento',brl(total(x=>x.paid.gross))]].map(([l,n])=>'<div class="panel pad"><span class="muted">'+l+'</span><strong class="big">'+n+'</strong></div>').join('')}</div>
- <div class="qbar"><h2 class="push">Meus quizzes</h2><input type="search" aria-label="Buscar quiz" placeholder="Buscar quiz" value="${esc(search)}"><select aria-label="Status"><option value="">Todos os status</option><option value="1">Publicado</option><option value="0">Rascunho</option></select></div><div class="grid" id="quizCards"></div>`
- const sel=root.querySelector('select');sel.value=filter;sel.onchange=()=>{filter=sel.value;cards()}
- root.querySelector('input').oninput=e=>{search=e.target.value;cards()}
+ try{const list=await api({op:'gallery',...range()});if(seq!==request)return;items=list}catch(e){root.textContent=e.message;return}
+ layout()
+ }
+ function layout(){
+ const total=fn=>items.reduce((n,x)=>n+(fn(x)||0),0),visits=total(x=>x.stats.visit)
+ const models=page===1
+ root.innerHTML=`<div class="qbar"><div class="push qline"><select id="qPeriod" aria-label="Período">${Object.entries({all:'Todo o período',0:'Hoje',1:'Ontem',6:'Últimos 7 dias',month:'Este mês',custom:'Personalizado'}).map(([k,v])=>'<option value="'+k+'" '+(k===period?'selected':'')+'>'+v+'</option>').join('')}</select><span id="qDates" ${period==='custom'?'':'hidden'}><input type="date" aria-label="De" value="${from}"> <input type="date" aria-label="Até" value="${to}"> ${btn('Aplicar','apply')}</span></div>${btn('＋ Novo quiz','new','blue')}</div>
+ <div class="qmetrics">${[['Visitas',visits],['Leads',total(x=>x.leads)],['Conclusões',total(x=>x.stats.complete)],['Conversão',pct(total(x=>x.paid.buyers),visits)],['Vendas pagas',total(x=>x.paid.sales)],['Faturamento',brl(total(x=>x.paid.gross))]].map(([l,n])=>'<div class="panel muted" title="Vendas e conversão por sessão iniciada no período. Leads por data de cadastro.">'+l+'<b>'+n+'</b></div>').join('')}</div>
+ <div class="qnav">${['Meus quizzes','Modelos','Resultados','Leads'].map((v,j)=>btn(v,'view'+j,j===page?'current':'')).join('')}</div>
+ ${models?'':'<div class="qbar"><input class="push" type="search" placeholder="Buscar quiz" aria-label="Buscar quiz" value="'+esc(search)+'"><select id="qStatus" aria-label="Status"><option value="">Todos os status</option><option value="1">Publicado</option><option value="0">Rascunho</option></select>'+btn('Grade','grid',rows?'':'sel')+btn('Lista','list',rows?'sel':'')+'</div>'}
+ <div id="quizCards" class="qtiles ${rows?'rows':''}"></div>`
+ const $=s=>root.querySelector(s)
+ $('#qPeriod').onchange=e=>{
+ const val=e.target.value
+ if(val==='custom'){$('#qDates').hidden=false;return}
+ period=val;home()
+ }
+ if(!models){
+ $('#qStatus').value=filter;$('#qStatus').onchange=e=>{filter=e.target.value;cards()}
+ $('input[type=search]').oninput=e=>{search=e.target.value;cards()}
+ }
+ const data=models?[template(),course()].map(draft=>({draft})):items
  function cards(){
- root.querySelector('#quizCards').innerHTML=items.map((x,i)=>{
- const q=x.draft,n=x.stats?.visit||0,k=x.stats?.complete||0
- if(!q.title.toLowerCase().includes(search.toLowerCase())||filter&&+filter!==+x.published)return ''
- return `<article data-index="${i}" class="panel"><div class="cover" style="background:linear-gradient(135deg,#07173a,${esc(q.color)})">${esc(q.title)}<i>${esc(q.icon)}</i></div>
- <div class="pad"><div class="qbar"><b class="push">${q.steps.length} etapas</b><span class="${x.published?'pill':'muted'}">${x.published?(x.changed?'Publicado · alterações pendentes':'● Publicado'):'Rascunho'}</span></div>
- <p>${n} visitas · ${n?Math.round(k/n*100)+'% de conclusão':'Sem visitas'} · ${x.paid.sales} vendas</p>
- <div class="qbar">${btn('Editar quiz','edit','blue')}${btn('Visualizar','preview')}${btn('Duplicar','copy')}${btn('Resultados','report')}${btn('Contatos','leads')}</div>
- ${x.published?'<div class="qbar"><a href="'+publicLink(x)+'" target="_blank" rel="noopener" style="color:#8ac4ff">Abrir link ↗</a>'+btn('Copiar link','link')+btn('Despublicar','hide')+'</div>':''}
- <details><summary>Desempenho por etapa</summary><p class="muted">Sessões por etapa do rascunho atual. O total inclui versões anteriores.</p>${q.steps.map(s=>'<p>'+esc(s.name)+' · '+(x.stats?.[s.id]||0)+'</p>').join('')}<p>Chegaram à oferta · ${k}</p><p>Cliques no checkout · ${x.stats?.checkout||0}</p><b>Receita paga · ${brl(x.paid.gross)}</b></details></div></article>`
+ $('#quizCards').innerHTML=data.map((x,i)=>{
+ const q=x.draft,n=x.stats?.visit||0
+ if(!models&&(!q.title.toLowerCase().includes(search.toLowerCase())||filter&&+filter!==+x.published))return ''
+ const status=models?'Modelo':x.published?(x.changed?'Publicado · em edição':'Publicado'):'Rascunho'
+ const nums=page===3?[['Contatos',x.leads]]:[['Visitas',n],['Conversão',pct(x.paid?.buyers,n)],['Vendas',x.paid?.sales]]
+ return `<article class="qtile" data-index="${i}"><div class="qthumb" tabindex="0" role="button" aria-label="Visualizar ${esc(q.title)}" data-act="preview"><div class="screen" inert aria-hidden="true"></div><span>▷ Prévia</span></div>
+ <div class="qinfo"><div class="qname"><small class="${x.published?'pill':'muted'}">${status}</small> ${x.ab?'<small class="pill">A/B ativo</small>':''}
+ <h3 title="${esc(q.title)}">${esc(q.title)}</h3><small class="muted">${q.steps.length} etapas ${x.updated?' · Editado em '+date(x.updated):''}</small></div>
+ ${models?'<div class="qbar">'+btn('Usar modelo',i?'course':'new','blue')+'</div>':'<div class="qnums muted">'+nums.map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div><div class="qline">'+(page===3?btn('Ver contatos','leads','blue'):page===2?btn('Ver funil','report','blue'):btn('Editar','edit','blue')+btn('Visualizar','preview'))+(x.published?btn('Copiar link','link'):'')+'<button class="qmore" aria-label="Mais ações" data-act="menu">•••</button></div><div hidden class="qmenu">'+btn('Editar quiz','edit')+btn('Renomear','rename')+btn('Duplicar','copy')+btn('Resultados','report')+btn('Contatos','leads')+(x.published?btn('Despublicar','hide'):btn('Excluir','archive','warn'))+'</div>'}
+ </div></article>`
  }).join('')||'<div class="panel pad">Nenhum quiz encontrado.</div>'
+ for(const card of root.querySelectorAll('.qtile')){
+ const q=data[card.dataset.index].draft,v=card.querySelector('.screen')
+ const thumb=card.querySelector('.qthumb'),sample=structuredClone(q)
+ const draw=n=>{v.innerHTML=markup(sample,n).replaceAll('preload="metadata"','preload="none"')}
+ theme(v,q);draw(0)
+ if(q.steps.length>1&&matchMedia('(hover:hover)').matches){
+ thumb.onmousemove=e=>{
+ const rect=thumb.getBoundingClientRect(),n=Math.min(q.steps.length-1,Math.max(0,Math.floor((e.clientX-rect.left)/rect.width*q.steps.length)))
+ if(thumb.dataset.step!==String(n)){thumb.dataset.step=n;draw(n);thumb.lastChild.textContent=(n+1)+' / '+q.steps.length}
+ }
+ thumb.onmouseleave=()=>{thumb.dataset.step='0';draw(0);thumb.lastChild.textContent='▷ Prévia'}
+ }
+ card.querySelector('.qthumb').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.currentTarget.click()}}
+ }
  }
  cards()
  root.onclick=async e=>{
- const b=e.target.closest('[data-act]');if(!b)return
- const a=b.dataset.act,x=items[b.closest('article')?.dataset.index]
+ if(e.target.closest('.viewer'))return
+ const b=e.target.closest('[data-act]'),a=b?.dataset.act,card=b?.closest('article'),x=data[card?.dataset.index]
+ for(const el of root.querySelectorAll('.qmenu'))el.hidden=!(a==='menu'&&card.contains(el)&&el.hidden)
+ if(!b||a==='menu')return
+ if(a.startsWith('view')){page=+a.slice(-1);layout();return}
+ if(a==='list'||a==='grid'){rows=a==='list';layout();return}
+ if(a==='apply'){
+ const [l,h]=root.querySelectorAll('#qDates input')
+ if(!l.value||!h.value||l.value>h.value)return alert('Revise as datas.')
+ from=l.value;to=h.value;period='custom';return home()
+ }
+ if(a==='archive'||a==='rename'){
+ const body={id:x.id,rev:x.rev,op:a}
+ if(a==='archive'){
+ if(!confirm('Excluir “'+x.draft.title+'” da lista? O endereço permanecerá reservado e os dados serão preservados.'))return
+ }else{
+ const title=prompt('Nome do quiz',x.draft.title)?.trim()
+ if(!title)return
+ if(title.length>100)return alert('Use até 100 caracteres.')
+ Object.assign(body,{op:'save',slug:x.slug,draft:{...x.draft,title}})
+ }
+ try{await api(body);await home()}catch(err){alert(err.message)}
+ return
+ }
  if(a==='report'||a==='leads')return report(x,a==='leads')
- if(a==='course')return edit({draft:course(),slug:'curso-'+uid().slice(0,8)})
+ if(a==='course'){page=0;return edit({draft:course(),slug:'curso-'+uid().slice(0,8)})}
+ if(a==='new'||a==='course')page=0
  if(a==='new')return edit({draft:template(),slug:'quiz-'+uid().slice(0,8)})
  if(a==='edit')return edit(structuredClone(x))
  if(a==='preview')return preview(root,x.draft)
@@ -282,7 +381,7 @@ export async function studio(root,token){
  }catch(err){alert(err.message)}
  }
  try{
- const data=await api({op:contacts?'contacts':'insights',id:x.id,offset})
+ const data=await api({op:contacts?'contacts':'insights',id:x.id,offset,...range()})
  if(contacts){
  rows=data
  panel.innerHTML='<p>Contatos autorizados · confira as vendas antes de retomar a conversa.</p>'+rows.map((r,j)=>{
@@ -304,7 +403,7 @@ export async function studio(root,token){
  const steps=(data.steps||[]).filter(match),idx=t=>q?.steps.findIndex(s=>s.id===t.step)??-1
  panel.innerHTML+=`<article class="panel pad"><h3>Variante ${variant} · ${visits} visitas · ${rate(total('completed'),visits)} chegaram à oferta · ${total('sales')} vendas · ${brl(total('gross')/visits)} por visita</h3>${group.map(t=>'<p>'+esc(t.campaign)+' · '+t.visits+' visitas · '+t.completed+' conclusões · '+t.sales+' vendas · '+brl(t.gross)+'</p>').join('')}${steps.sort((a,b)=>idx(a)-idx(b)).map(t=>{
  const s=q?.steps[idx(t)],answers=(data.choices||[]).filter(c=>match(c)&&c.step===t.step).sort((a,b)=>b.n-a.n)
- return '<hr><b>'+esc(s?.name||t.step)+'</b> · '+t.views+' visitas '+(s?.type==='offer'?'':' · '+t.advanced+' avanços · '+t.dropped+' abandonos ('+rate(t.dropped,t.views)+') · '+(t.seconds??'—')+' s')+'<p class="muted">'+answers.map(c=>esc(c.label)+' ('+c.n+')').join(' · ')+'</p>'
+ return '<div class="qtrack"><i style="width:'+Math.min(100,t.views*100/visits)+'%"></i></div><b>'+esc(s?.name||t.step)+'</b> · '+t.views+' visitas '+(s?.type==='offer'?'':' · '+t.advanced+' avanços · '+t.dropped+' abandonos ('+rate(t.dropped,t.views)+') · '+(t.seconds??'—')+' s')+'<p class="muted">'+answers.map(c=>esc(c.label)+' ('+c.n+')').join(' · ')+'</p>'
  }).join('')}</article>`
  }
  }
