@@ -94,10 +94,10 @@
  box.innerHTML=open?'<section style="background:white;box-shadow:0 6px 40px #00153444;border:1px solid #ccd6e7;border-radius:16px;padding:16px;max-width:380px"><b>Medição de anúncios</b><p style="font:14px/1.45 system-ui;color:#334865;margin:8px 0">Podemos guardar a origem da visita por 30 dias e compartilhar com a Meta identificadores, IP, navegador, etapas e valor pago para medir anúncios? A escolha é opcional e pode ser alterada em Privacidade.</p><div style="display:flex;gap:10px"><button type="button" data-choice="no">Recusar</button><button type="button" data-choice="yes">Aceitar</button></div></section>':'<button type="button">Privacidade</button>'
  for(const b of box.querySelectorAll('button'))b.style.cssText='cursor:pointer;min-height:30px;width:auto;border:1px solid #a1b3cc;border-radius:9px;background:white;color:#193762;flex:1;padding:'+(open?'10px':'4px 7px')+';font:600 '+(open?'14':'11')+'px system-ui'
  if(footer){
+ if(!open&&get("vt_ads")!=="yes"){box.remove();return}
  box.style.cssText='font:12px/1.5 system-ui;color:inherit;text-align:center'
  if(!open){
- const selected=get('vt_ads')
- box.innerHTML='<span>'+(selected==='yes'?'Medição de anúncios ativa.':selected==='no'?'Medição de anúncios desativada.':'A medição de anúncios pela Meta é opcional.')+'</span> <button type="button" aria-expanded="false" aria-label="Privacidade e preferências de anúncios" style="font:inherit;min-height:32px;padding:0 3px;background:none;border:0;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px">Privacidade</button>'
+ box.innerHTML='<button type="button" aria-expanded="false" aria-label="Privacidade e preferências de anúncios" style="font:inherit;min-height:32px;padding:0 3px;background:none;border:0;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px">Privacidade</button>'
  }else{
  const panel=box.querySelector('section')
  panel.style.cssText='text-align:left;padding:12px 4px;font:14px/1.5 system-ui;color:inherit'
@@ -127,6 +127,7 @@
  function start(){
  if(visited)return
  visited=true
+ if(footer&&get('vt_ads')!=='yes')return
  ;(footer||document.body).append(box);preferences(!footer&&!get('vt_ads'));activate()
  }
  window.vtFunnel={start,emit,origin:()=>active?url.searchParams:new URLSearchParams(location.search)}
