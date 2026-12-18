@@ -1,7 +1,163 @@
+const isVsl=b=>b.kind==='video'&&b.vsl===true
+const stamp=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
+function schedule(b,key,label,child=false){
+ const mode=b[key]||(child?'inherit':'end')
+ return '<label>'+label+'<select data-prop="'+key+'">'+(child?'<option value="inherit">Junto com a oferta</option>':'')+['end','time','now'].map((k,i)=>'<option value="'+k+'" '+(mode===k?'selected':'')+'>'+['Ao terminar o vídeo','Tempo assistido','Desde o início'][i]+'</option>').join('')+'</select></label>'+
+ (mode==='time'?'<label>Tempo em segundos · '+stamp(+b.delay||0)+'<input type="number" min="0" max="86400" step="1" data-prop="delay" value="'+esc(b.delay||0)+'"></label>':'')
+}
+function settings(b){
+ return '<p class="muted">Reprodução automática começa sem som. O navegador pode exigir um toque.</p>'+Object.entries({autoPlay:'Reprodução automática',pause:'Mostrar pausa',seek:'Permitir avanço',speed:'Controle de velocidade',bar:'Barra de progresso',resume:'Continuar de onde parou'}).map(([key,label])=>'<label><input type="checkbox" data-prop="'+key+'" '+((b[key]??['autoPlay','pause','bar','resume'].includes(key))?'checked':'')+'> '+label+'</label>').join('')+schedule(b,'release','Liberar oferta')+'<small>Os blocos abaixo seguem esse horário. Selecione cada bloco para ajustar. Tempos maiores que o vídeo serão limitados ao final.</small>'
+}
+function vslMarkup(b){
+ if(!b.src)return '<div class="qprice">▶ Vídeo de vendas · envie um MP4 ou WebM</div>'
+ return '<div data-vsl style="text-align:center"><video playsinline preload="metadata" disablepictureinpicture style="display:block;max-height:70vh;background:#050914" src="'+esc(b.src)+'"></video>'+
+ (b.bar!==false?'<progress aria-label="Progresso do vídeo" value="0" max="1" style="display:block;width:100%;height:7px;margin:9px 0;accent-color:var(--accent)"></progress>':'')+
+ (b.seek?'<input aria-label="Posição do vídeo" type="range" min="0" max="1" step=".1" value="0" style="width:100%">':'')+
+ '<div class="qbar" style="justify-content:center;margin-top:8px"><button type="button" data-play>▶ Assistir</button><button type="button" data-audio>Ativar som</button>'+
+ (b.speed?'<select aria-label="Velocidade">'+[0.75,1,1.25,1.5,2].map(n=>'<option '+(n===1?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select>':'')+'</div><small aria-live="polite"></small></div>'
+}
+function mergePlayed(ranges,a,b){
+ if(!(b>a))return ranges
+ const result=[]
+ for(const r of [...ranges,[a,b]].sort((x,y)=>x[0]-y[0])){
+ const last=result.at(-1)
+ if(last&&last[1]>=r[0]-.01)last[1]=Math.max(last[1],r[1])
+ else result.push([...r])
+ }
+ return result
+}
+function attachVsl(root,s,ids,onOffer){
+ const list=blocks(s),index=list.findIndex(isVsl),b=list[index],box=root.querySelector('[data-vsl]')
+ if(!box||!b){onOffer();return ()=>{}}
+ const v=box.querySelector('video'),play=box.querySelector('[data-play]'),audio=box.querySelector('[data-audio]'),bar=box.querySelector('progress'),slider=box.querySelector('input'),speed=box.querySelector('select'),msg=box.querySelector('small')
+ const targets=[...root.querySelectorAll('.qb')].filter(el=>+el.dataset.block>index)
+ const key=ids&&b.resume!==false?'vsl:'+ids.qid+':'+root.dataset.version+':'+ids.sid+':'+b.src:null
+ let saved={},ranges=[],watched=0,duration=0,started=false,finished=false,shown=false,failed=false,last=-1,previous=0,pausedHidden=false,disposed=false
+ if(key)try{const x=JSON.parse(localStorage.getItem(key));if(x&&Date.now()-x.at<2592000000)saved=x;else if(x)localStorage.removeItem(key)}catch{}
+ function reveal(){
+ for(const el of targets){
+ const block=list[+el.dataset.block],rule=block.display&&block.display!=='inherit'?block:b
+ const mode=rule===b?b.release:rule.display
+ const open=failed||finished||mode==='now'||mode==='time'&&watched>=Math.max(0,Number(rule.delay)||0)
+ el.style.display=open?'':'none'
+ if(open&&block.kind==='action'&&!shown){shown=true;onOffer()}
+ }
+ }
+ function save(force=false){
+ if(!duration||!started||disposed)return
+ const n=finished?Math.ceil(duration):Math.floor(watched)
+ if(!force&&last>=0&&n-last<10)return
+ last=n
+ if(key)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),ranges:ranges.slice(0,500),position:v.currentTime,finished}))}catch{}
+ if(ids)fetch('/api/quiz-vsl',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({...ids,total:Math.ceil(duration),watched:n,visible_cta:shown,done:finished})}).catch(()=>{})
+ }
+ function update(){
+ const was=shown
+ watched=Math.min(duration,ranges.reduce((sum,r)=>sum+r[1]-r[0],0))
+ if(bar)bar.value=finished?1:v.currentTime/(duration||1)
+ if(slider)slider.value=v.currentTime
+ reveal()
+ save(was!==shown)
+ }
+ function reset(){previous=v.currentTime}
+ function tick(){
+ if(!duration||v.seeking||!started||disposed)return
+ const played=v.played
+ for(let i=0;i<played.length;i++)ranges=mergePlayed(ranges,played.start(i),played.end(i))
+ reset();update()
+ }
+ function sound(){audio.textContent=v.muted?'🔊 Ativar som':'Silenciar'}
+ function controls(){
+ play.hidden=!v.paused&&b.pause===false
+ play.textContent=v.ended?'↻ Rever':v.paused?'▶ Assistir':'Ⅱ Pausar'
+ sound()
+ }
+ function run(){v.play().catch(()=>{controls();if(!failed)msg.textContent='Toque em Assistir para iniciar.'})}
+ play.onclick=()=>{if(v.paused){v.muted=false;run()}else v.pause()}
+ audio.onclick=()=>{v.muted=!v.muted;sound();if(v.paused&&!v.ended)run()}
+ if(speed)speed.onchange=()=>{v.playbackRate=+speed.value}
+ if(slider)slider.oninput=()=>{v.currentTime=+slider.value}
+ v.onseeking=()=>{
+ if(!b.seek&&v.currentTime>Math.max(previous,ranges.at(-1)?.[1]||0)+.35){v.currentTime=previous;return}
+ reset()
+ }
+ v.onseeked=reset
+ v.onplaying=()=>{if(document.hidden||!box.isConnected){v.pause();return}started=true;msg.textContent='';reset();controls();save(true)}
+ v.ontimeupdate=tick
+ v.onpause=()=>{tick();controls();save(true)}
+ v.onended=()=>{
+ tick()
+ if(watched>=duration-Math.min(duration*.05,.35)){finished=true;update();save(true)}
+ else msg.textContent='Ainda há trechos não assistidos. Reveja o vídeo para liberar a oferta.'
+ controls()
+ }
+ function error(){failed=true;msg.textContent='Vídeo indisponível. Você pode continuar abaixo.';reveal()}
+ v.onerror=error
+ function init(){
+ if(duration||disposed)return
+ if(!Number.isFinite(v.duration)||!v.duration)return error()
+ duration=v.duration
+ if(slider)slider.max=duration
+ if(Array.isArray(saved.ranges))ranges=saved.ranges.filter(r=>Array.isArray(r)&&r[0]>=0&&r[1]<=duration&&r[0]<r[1])
+ finished=!!saved.finished
+ previous=finished?0:Math.min(duration,Number(saved.position)||0)
+ if(previous)v.currentTime=previous
+ update()
+ if(finished){msg.textContent='Vídeo concluído. Sua oferta está disponível abaixo.'}
+ if(b.autoPlay!==false&&!finished&&!document.hidden){v.muted=true;run()}else if(!finished)v.muted=true
+ controls()
+ }
+ function hide(){tick();save(true)}
+ function visibility(){
+ if(document.hidden){pausedHidden=!v.paused;v.pause();hide()}
+ else if(pausedHidden){pausedHidden=false;run()}
+ }
+ document.addEventListener('visibilitychange',visibility)
+ window.addEventListener('pagehide',hide)
+ reveal();v.onloadedmetadata=init
+ if(v.error)error();else if(v.readyState)init()
+ return ()=>{hide();disposed=true;v.pause();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide)}
+}
+function retention(container,r){
+ const duration=Math.min(86400,r.duration),series=[r.starts]
+ let drop=0,where=0
+ for(let i=0;i<duration;i++){
+ const lost=r.histogram[i]||0
+ if(lost>drop){drop=lost;where=i}
+ series.push(series[i]-lost)
+ }
+ const pct=n=>(100*n/r.starts).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%'
+ const section=document.createElement('section')
+ section.className='panel pad'
+ const labels=[['Inícios',r.starts],...[25,50,75].map(k=>[k+'%',series[Math.ceil(duration*k/100)]]),['100%',r.ends],['Oferta liberada',r.offers],['Cliques',r.clicks],['Compradores',r.buyers]]
+ section.innerHTML='<h3>Retenção da VSL · '+stamp(duration)+'</h3><div class="qmetrics">'+labels.map(([label,n])=>'<div class="panel pad">'+label+'<b>'+n+'</b>'+pct(n)+'</div>').join('')+'</div><p>Média assistida <b>'+stamp(r.average)+'</b> · '+(drop?'Maior queda em '+stamp(where)+' ('+drop+' sessões)':'Sem queda registrada')+'</p><canvas style="display:block;width:100%;height:140px" width="1200" height="210"></canvas><input style="width:100%" aria-label="Segundo assistido" type="range" min="0" max="'+duration+'" value="'+where+'"><output></output><p class="muted">Tempo assistido sem repetições. A oferta conta quando o botão é liberado. Sessões em andamento podem mudar a curva.</p>'
+ container.append(section)
+ const c=section.querySelector('canvas'),slider=section.querySelector('input'),ctx=c.getContext('2d')
+ function plot(){
+ const pos=+slider.value
+ ctx.clearRect(0,0,1200,210)
+ ctx.beginPath();ctx.moveTo(0,210)
+ series.forEach((n,i)=>ctx.lineTo(1200*i/duration,6+198*(1-n/r.starts)))
+ ctx.lineTo(1200,210);ctx.fillStyle='#318aff44';ctx.fill()
+ ctx.strokeStyle='#368aff';ctx.lineWidth=3;ctx.stroke()
+ ctx.fillStyle='#0ab799';ctx.fillRect(Math.min(1197,pos*1200/duration),0,3,210)
+ section.querySelector('output').textContent=stamp(pos)+' · '+series[pos]+' de '+r.starts+' sessões · '+pct(series[pos])
+ }
+ slider.oninput=plot
+ c.onpointermove=e=>{slider.value=Math.round(duration*e.offsetX/c.clientWidth);plot()}
+ plot()
+}
+
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const uid=()=>crypto.randomUUID()
 const names={intro:'Boas-vindas',question:'Pergunta',result:'Resultado',offer:'Oferta'}
 const css=`
+.qz [data-vsl] button[hidden]{display:none!important}
+.qz .screen [data-vsl] button{width:auto;justify-content:center;padding:10px;font-size:14px;border:1px solid #597da8}
+.qz .screen [data-vsl] [data-audio]{background:#1859cc}
+.qz [data-vsl] select{font-size:14px}
+.qz .screen [data-vsl] input[type=range]{padding:0}
+
 .qz,.qz *{box-sizing:border-box}.qz{font:14px/1.45 system-ui;color:#eef5ff;min-width:0;overflow-wrap:anywhere}
 .qz button,.qz input,.qz select,.qz textarea{font:inherit;border-radius:10px;padding:10px 13px;background:#101e33;border:1px solid #2c405c;color:inherit;min-width:0;width:auto}
 .qz button{cursor:pointer;font-weight:560}.qz button:hover,.qz button.sel{border-color:#4d9bff;background:#193865}.qz .blue{background:#1764ed;border-color:#3385ff;color:white}.qz button:disabled{opacity:.5}
@@ -121,7 +277,7 @@ function course(){
  q.steps=[intro,business,experience,pain,goal,budget,contact,result,example,measure,plan,offer]
  return q
 }
-const kinds={title:'Título da etapa',body:'Texto de apoio',action:'Respostas e botão',heading:'Subtítulo',text:'Texto',logo:'Logomarca',image:'Imagem ou GIF',video:'Vídeo',chart:'Gráfico de pontos',score:'Diagnóstico',quote:'Depoimento',price:'Oferta e garantia',lead:'Contato opcional',load:'Preparar resultado'}
+const kinds={vsl:'Vídeo de vendas (VSL)',title:'Título da etapa',body:'Texto de apoio',action:'Respostas e botão',heading:'Subtítulo',text:'Texto',logo:'Logomarca',image:'Imagem ou GIF',video:'Vídeo',chart:'Gráfico de pontos',score:'Diagnóstico',quote:'Depoimento',price:'Oferta e garantia',lead:'Contato opcional',load:'Preparar resultado'}
 function blocks(s){
  return s.blocks??=['title','body','action'].map(kind=>({kind}))
 }
@@ -160,7 +316,7 @@ function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},
  case 'heading':out='<h2>'+t+'</h2>';break
  case 'text':out='<p>'+t+'</p>';break
  case 'logo':case 'image':if(b.src)out='<img class="'+b.kind+'" src="'+esc(b.src)+'" alt="'+t+'">';break
- case 'video':if(b.src)out='<video controls playsinline preload="metadata" src="'+esc(b.src)+'"></video>';break
+ case 'video':if(isVsl(b))out=vslMarkup(b);else if(b.src)out='<video controls playsinline preload="metadata" src="'+esc(b.src)+'"></video>';break
  case 'quote':out='<blockquote>“'+t+'”<br><small>'+txt(b.author)+'</small></blockquote>';break
  case 'price':out='<div class="qprice"><b>'+t+'</b><p>'+txt(b.guarantee)+'</p></div>';break
  case 'score':out='<p class="qprice">'+txt(values.pontos>=Number(b.limit||0)?b.text:b.low)+'</p>';break
@@ -173,6 +329,7 @@ function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},
  return `<progress aria-label="Progresso" value="${index+1}" max="${q.steps.length}"></progress><i>${esc(q.brand)}</i>${content}${back?'<button class="back" data-back>‹ Voltar</button>':''}<small role="status" aria-live="polite"></small>`
 }
 function player(root,quiz,live){
+ let dispose=()=>{};root.cleanup=()=>dispose()
  const key='qz3-'+live?.id+'-'+(quiz.edition||'legacy')
  let store={},name='',index=0,chosen=[],history=[],busy=false,start=Date.now(),captured=false
  if(live)try{store=JSON.parse(sessionStorage.getItem(key)||'{}')||{}}catch{}
@@ -190,7 +347,14 @@ function player(root,quiz,live){
  theme(root,q);root.innerHTML=markup(q,index,chosen,history.length,vars(q,history,name),captured)
  }
  function enter(){
- persist();draw();start=Date.now();send(q.steps[index].id);if(q.steps[index].type==='offer'){send('complete');track('QuizComplete');track('ViewContent')}
+ dispose();persist();draw();start=Date.now()
+ const stage=q.steps[index]
+ send(stage.id)
+ if(stage.type==='offer'){
+ send('complete');track('QuizComplete')
+ root.dataset.version=quiz.edition||'preview'
+ dispose=attachVsl(root,stage,live?{qid:live.id,vid:visit,sid:stage.id}:null,()=>track('ViewContent'))
+ }else dispose=()=>{}
  root.closest('.viewer')?.scrollTo(0,0)
  if(live)window.scrollTo(0,0)
  const loader=root.querySelector('.qload')
@@ -202,7 +366,7 @@ function player(root,quiz,live){
  }
  send('visit');enter()
  root.onclick=async e=>{
- const b=e.target.closest('button');if(!b||busy)return
+ const b=e.target.closest('button');if(!b||busy||b.closest('[data-vsl]'))return
  const s=q.steps[index],msg=root.querySelector('[role=status]')
  if(b.hasAttribute('data-back')){({index,chosen}=history.pop());enter();return}
  if(b.hasAttribute('data-answer')){
@@ -222,8 +386,9 @@ function player(root,quiz,live){
  captured=true;track('Lead');name=n.split(' ')[0]
  }
  if(s.type==='offer'){
+ if(b.closest('.qb')?.style.display==='none')return
  if(!live){msg.textContent='Prévia concluída. O checkout só abre no link publicado.';return}
- busy=true;b.textContent='Abrindo checkout…'
+ dispose();busy=true;b.textContent='Abrindo checkout…'
  const url=new URL('/checkout/trafego-descomplicado','https://checkout.victordotrafego.com.br')
  for(const [k,v] of query)if(/^(utm_[a-z_]+|campaign_id|adset_id|ad_id|fbclid)$/.test(k)&&v.length<=500)url.searchParams.set(k,v)
  url.searchParams.set('quiz_id',live.id);url.searchParams.set('visit_id',visit)
@@ -249,11 +414,17 @@ const publicLink=x=>'https://quiz.victordotrafego.com.br/'+x.slug
 function preview(root,q){
  const v=document.createElement('div');v.className='viewer'
  v.innerHTML='<div class="qbar"><b class="push">Prévia · sem registro de visitas</b><button>Fechar prévia</button></div><div class="screen"></div>'
- root.append(v);v.querySelector('button').onclick=()=>v.remove();player(v.lastChild,q)
+ root.append(v);v.querySelector('button').onclick=()=>{v.lastChild.cleanup?.();v.remove()};player(v.lastChild,q)
 }
 export async function studio(root,token){
  root.className='qz'
  async function api(body){
+ if(body?.op==='vsl'){
+ const params={qid:body.id,first_day:body.from,last_day:body.to}
+ const r=await fetch('https://ffqrlhjwltzjgixtywcr.supabase.co/rest/v1/rpc/quiz_vsl_report',{method:'POST',headers:{apikey:'sb_publishable_hXN8NYjSggNt8KzBhUGCJw_38mbgrKU',Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(params),cache:'no-store'})
+ if(!r.ok)throw Error()
+ return r.json()
+ }
  if(['gallery','contacts','insights','archive'].includes(body?.op)){
  const params={op:body.op,qid:body.id,revision:body.rev,first_day:body.from,last_day:body.to,skip_rows:body.offset}
  const r=await fetch('https://ffqrlhjwltzjgixtywcr.supabase.co/rest/v1/rpc/quiz_admin_gallery',{method:'POST',headers:{apikey:'sb_publishable_hXN8NYjSggNt8KzBhUGCJw_38mbgrKU',Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(params),cache:'no-store'})
@@ -392,8 +563,11 @@ export async function studio(root,token){
  }).join('')+(rows.length?'':'Nenhum contato nesta página.')+(offset?btn('Anterior','prev'):'')+(rows.length===100?btn('Mais','more'):'')
  return
  }
+ const charts=[]
+ const reports=await api({op:'vsl',id:x.id,...range()}).catch(()=>null)
  const segments=data.segments||[],rate=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—'
  panel.innerHTML='<p>Abandono após 30 minutos sem avanço. Tempo médio de quem avançou. Cada publicação inicia uma nova comparação.</p>'
+ if(!reports)panel.innerHTML+='<p>Retenção de vídeo indisponível no momento.</p>'
  if(!segments.length)panel.innerHTML+='<p>Ainda não há visitas registradas.</p>'
  for(const edition of new Set(segments.map(t=>t.edition))){
  panel.innerHTML+='<h2>'+(edition===x.draft.edition?'Última publicação':'Versão '+esc(edition?.slice(0,8)||'inicial'))+'</h2>'
@@ -407,8 +581,12 @@ export async function studio(root,token){
  const s=q?.steps[idx(t)],answers=(data.choices||[]).filter(c=>match(c)&&c.step===t.step).sort((a,b)=>b.n-a.n)
  return '<div class="qtrack"><i style="width:'+Math.min(100,t.views*100/visits)+'%"></i></div><b>'+esc(s?.name||t.step)+'</b> · '+t.views+' visitas '+(s?.type==='offer'?'':' · '+t.advanced+' avanços · '+t.dropped+' abandonos ('+rate(t.dropped,t.views)+') · '+(t.seconds??'—')+' s')+'<p class="muted">'+answers.map(c=>esc(c.label)+' ('+c.n+')').join(' · ')+'</p>'
  }).join('')}</article>`
+ for(const row of (reports||[]).filter(match)){
+ panel.insertAdjacentHTML('beforeend','<div data-chart="'+charts.length+'"></div>');charts.push(row)
  }
  }
+ }
+ charts.forEach((row,i)=>retention(panel.querySelector('[data-chart="'+i+'"]'),row))
  }catch(err){panel.textContent=err.message}
  }
  function edit(x){
@@ -431,18 +609,20 @@ export async function studio(root,token){
  <label>Adicionar etapa<select id="qType">${Object.entries(names).map(([k,v])=>'<option value="'+k+'" '+(k==='question'?'selected':'')+'>'+v+'</option>').join('')}</select></label>${btn('＋ Adicionar etapa','add')}
  <label>Endereço do quiz<input id="qSlug" maxlength="80" value="${esc(x.slug)}" ${x.id?'disabled':''}></label><small class="muted">quiz.victordotrafego.com.br/ · Defina antes de salvar. O link fica fixo após o primeiro salvamento.</small>`
  }
- const single=['title','body','action','lead','load']
+ const single=['vsl','title','body','action','lead','load']
  function upload(video=false,j=''){
  return `<label>${video?'Vídeo MP4/WebM · 80 MB':'Imagem ou GIF · 10 MB'}<input type="file" data-upload="${j}" accept="${video?'video/mp4,video/webm':'image/jpeg,image/png,image/gif,image/webp'}"></label><small>Mídia pública por link desde o envio.</small>`
  }
  function blockPanel(s){
  const list=blocks(s);bi=Math.min(bi,list.length-1)
- const b=list[bi],k=b.kind
+ const b=list[bi],k=isVsl(b)?'vsl':b.kind,vi=list.findIndex(isVsl)
  const field=(title,key,number=false)=>`<label>${title}${number?'<input type="number" data-prop="'+key+'" value="'+esc(b[key])+'">':'<textarea maxlength="2000" data-prop="'+key+'">'+esc(b[key])+'</textarea>'}</label>`
- let out='<small class="muted">Arraste para ordenar ou clique na prévia para editar.</small>'+list.map((v,j)=>`<button draggable="true" data-bi="${j}" data-act="pick" data-index="${j}" class="piece ${j===bi?'sel':''}">⠿　${kinds[v.kind]}</button>`).join('')
+ let out='<small class="muted">Arraste para ordenar ou clique na prévia para editar.</small>'+list.map((v,j)=>`<button draggable="true" data-bi="${j}" data-act="pick" data-index="${j}" class="piece ${j===bi?'sel':''}">⠿　${kinds[isVsl(v)?'vsl':v.kind]}${vi>=0&&j>vi?' · '+(v.display==='time'?stamp(+v.delay||0):v.display==='end'?'Fim':v.display==='now'?'Início':'Oferta'):''}</button>`).join('')
  out+='<div class="qbar">'+btn('↑','rise')+btn('↓','fall')+(!single.includes(k)?btn('Duplicar','cloneBlock'):'')+(!['title','action'].includes(k)?btn('Excluir','erase'):'')+'</div>'
- out+='<label>Inserir bloco<select id="kind">'+Object.entries(kinds).filter(([key])=>!(single.includes(key)&&list.some(t=>t.kind===key))&&!(key==='lead'&&['question','offer'].includes(s.type))).map(([key,v])=>'<option value="'+key+'">'+v+'</option>').join('')+'</select></label>'+btn('＋ Adicionar bloco','insert','blue')+'<h3>'+kinds[k]+'</h3>'
- if(['title','action','body'].includes(k))out+=btn('Editar conteúdo','tab0')
+ out+='<label>Inserir bloco<select id="kind">'+Object.entries(kinds).filter(([key])=>!(key==='vsl'&&(s.type!=='offer'||vi>=0))&&!(single.includes(key)&&list.some(t=>t.kind===key))&&!(key==='lead'&&['question','offer'].includes(s.type))).map(([key,v])=>'<option value="'+key+'">'+v+'</option>').join('')+'</select></label>'+btn('＋ Adicionar bloco','insert','blue')+'<h3>'+kinds[k]+'</h3>'
+ if(vi>=0&&bi>vi)out+=schedule(b,'display','Exibição programada',true)
+ if(k==='vsl')out+=upload(true)+settings(b)+'<label>Texto do botão de compra<input data-s="cta" maxlength="70" value="'+esc(s.cta)+'"></label><small>Use Visualizar para testar a reprodução e os horários sem registrar visitas.</small>'
+ else if(['title','action','body'].includes(k))out+=btn('Editar conteúdo','tab0')
  else{
  if(['logo','image','video'].includes(k))out+=upload(k==='video')
  if(k!=='video')out+=field(['image','logo'].includes(k)?'Descrição da imagem':k==='score'?'Mensagem a partir do limite':'Texto','text')
@@ -479,6 +659,7 @@ export async function studio(root,token){
  const editor=$('.edit')
  editor.onchange=async e=>{
  const el=e.target,j=el.dataset.upload,file=el.files?.[0]
+ if(el.dataset.prop==='delay'){el.value=blocks(q.steps[i])[bi].delay;return}
  if(j==null||!file||busy)return
  const target=j===''?blocks(q.steps[i])[bi]:q.steps[i].options[j]
  const video=target.kind==='video'
@@ -494,12 +675,13 @@ export async function studio(root,token){
  const el=e.target,d=el.dataset,s=q.steps[i]
  if(el.id==='qSlug'){x.slug=slugify(el.value);mark();return}
  if(el.closest(".canvas"))return
- if(d.prop)blocks(s)[bi][d.prop]=el.value
+ if(d.prop)blocks(s)[bi][d.prop]=el.type==='checkbox'?el.checked:d.prop==='delay'?Math.min(86400,Math.max(0,Math.round(+el.value||0))):el.value
  else if(d.q)q[d.q]=el.value
  else if(d.s)s[d.s]=d.s==='multi'?!!+el.value:el.type==='checkbox'?el.checked:el.value
  else if(d.opt!=null)s.options[d.opt][d.field]=el.value
  else return
- mark();show();if(d.s==='name')stages();if(['auto','multi'].includes(d.s))fields()
+ if(d.prop==='delay')el.closest('label').firstChild.textContent='Tempo em segundos · '+stamp(blocks(s)[bi].delay)
+ mark();show();if(d.s==='name')stages();if(['auto','multi'].includes(d.s)||['display','release'].includes(d.prop))fields()
  }
  function move(a,b){
  if(a<0||b<0||b>=q.steps.length||a===b)return
@@ -524,12 +706,16 @@ export async function studio(root,token){
  if(a==='rise'||a==='fall')return swapBlock(bi,bi+(a==='rise'?-1:1))
  if(a==='erase'||a==='insert'||a==='cloneBlock'){
  const list=blocks(s)
- if(a==='erase'){list.splice(bi,1);bi=Math.max(0,bi-1)}
+ if(a==='erase'){if(isVsl(list[bi]))for(const t of list){delete t.display;delete t.delay}list.splice(bi,1);bi=Math.max(0,bi-1)}
  else{
  if(list.length>=32)return note('Limite de 32 blocos.')
  const kind=$('#kind').value
  const data=a==='cloneBlock'?structuredClone(list[bi]):{kind,text:({lead:'Receba orientações',load:'Preparando seu resultado…',chart:'Sua pontuação',price:'R$ 97,00',score:'Seu plano avançado',image:'',logo:''})[kind]??kinds[kind],limit:10,low:'Seu plano inicial'}
  bi=a==='cloneBlock'?bi+1:list.findIndex(t=>t.kind==='action')
+ if(a==='insert'&&kind==='vsl'){
+ bi=Math.min(bi,list.findIndex(t=>t.kind==='title')+1)
+ Object.assign(data,{kind:'video',vsl:true,release:'end',autoPlay:true,bar:true,pause:true,resume:true,delay:0})
+ }
  list.splice(bi,0,data)
  }
  mark();fields();show();return
@@ -539,6 +725,12 @@ export async function studio(root,token){
  if(a==='preview')return preview(root,q)
  if(a==='save'||a==='publish'){
  if(!x.slug||x.slug.length<3)return note('Use ao menos 3 caracteres no endereço.')
+ if(a==='publish')for(const version of [base,base.alt].filter(Boolean))for(const stage of version.steps){
+ const list=blocks(stage),vi=list.findIndex(isVsl)
+ if(vi<0)continue
+ if(!list[vi].src)return note('Envie o vídeo da VSL antes de publicar.')
+ if(stage.type!=='offer'||vi>=list.findIndex(t=>t.kind==='action'))return note('Coloque a VSL antes do botão na etapa Oferta.')
+ }
  if(a==='publish'&&!confirm('Disponibilizar esta versão no link público?'))return
  busy=true;editor.inert=true;note('Salvando…')
  try{
