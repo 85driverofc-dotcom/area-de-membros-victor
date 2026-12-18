@@ -94,14 +94,25 @@
  box.innerHTML=open?'<section style="background:white;box-shadow:0 6px 40px #00153444;border:1px solid #ccd6e7;border-radius:16px;padding:16px;max-width:380px"><b>Medição de anúncios</b><p style="font:14px/1.45 system-ui;color:#334865;margin:8px 0">Podemos guardar a origem da visita por 30 dias e compartilhar com a Meta identificadores, IP, navegador, etapas e valor pago para medir anúncios? A escolha é opcional e pode ser alterada em Privacidade.</p><div style="display:flex;gap:10px"><button type="button" data-choice="no">Recusar</button><button type="button" data-choice="yes">Aceitar</button></div></section>':'<button type="button">Privacidade</button>'
  for(const b of box.querySelectorAll('button'))b.style.cssText='cursor:pointer;min-height:30px;width:auto;border:1px solid #a1b3cc;border-radius:9px;background:white;color:#193762;flex:1;padding:'+(open?'10px':'4px 7px')+';font:600 '+(open?'14':'11')+'px system-ui'
  if(footer){
- box.style.cssText=open?'position:fixed;z-index:9999;inset:auto 12px max(12px,env(safe-area-inset-bottom));max-height:85dvh;overflow:auto;text-align:left;color:#17233b;font:14px/1.45 system-ui':''
- if(!open)box.firstChild.style.cssText='font:13px system-ui;min-height:44px;padding:0 16px;background:none;border:none;color:inherit;cursor:pointer;text-decoration:underline'
- else box.querySelector('section').insertAdjacentHTML('afterbegin','<button type="button" data-close style="float:right;padding:8px;border:0;background:none;color:#193762">Fechar</button>')
+ box.style.cssText='font:12px/1.5 system-ui;color:inherit;text-align:center'
+ if(!open){
+ const selected=get('vt_ads')
+ box.innerHTML='<span>'+(selected==='yes'?'Medição de anúncios ativa.':selected==='no'?'Medição de anúncios desativada.':'A medição de anúncios pela Meta é opcional.')+'</span> <button type="button" aria-expanded="false" aria-label="Privacidade e preferências de anúncios" style="font:inherit;min-height:32px;padding:0 3px;background:none;border:0;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px">Privacidade</button>'
+ }else{
+ const panel=box.querySelector('section')
+ panel.style.cssText='text-align:left;padding:12px 4px;font:14px/1.5 system-ui;color:inherit'
+ panel.querySelector('p').style.color='inherit'
+ panel.insertAdjacentHTML('afterbegin','<button type="button" data-close style="float:right;padding:4px 8px;background:none;color:inherit;border:0;text-decoration:underline;cursor:pointer">Fechar</button>')
+ for(const b of panel.querySelectorAll('[data-choice]'))b.style.cssText='flex:1;background:transparent;border:1px solid currentColor;color:inherit;border-radius:10px;min-height:44px;font:600 14px system-ui;cursor:pointer'
+ panel.querySelector('[data-close]').focus({preventScroll:true})
+ panel.scrollIntoView({block:'nearest'})
+ }
+
  }
  }
  box.onclick=e=>{
  const b=e.target.closest('button');if(!b)return
- if(b.hasAttribute("data-close"))return preferences(false)
+ if(b.hasAttribute("data-close")){preferences(false);box.querySelector('button').focus();return}
  const choice=b.dataset.choice
  if(!choice)return preferences(true)
  put('vt_ads',choice)
