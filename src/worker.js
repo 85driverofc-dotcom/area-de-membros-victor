@@ -814,13 +814,46 @@ return json({id:o.id,status:'failed',method:o.payment_method,amountCents:o.amoun
 }
 
 const qSlug=/^[a-z0-9-]{3,80}$/;
+const qMedia=/^\/quiz-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif|mp4|webm)$/;
+const qTypes={jpg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',mp4:'video/mp4',webm:'video/webm'};
+async function quizMedia(req,url,env){
+ const path=url.pathname;
+ try{
+ if([ADMIN_ORIGIN,STORE_ORIGIN].includes(url.origin)&&qMedia.test(path)&&['GET','HEAD'].includes(req.method)){
+ const key=path.slice(1),bucket=env.COURSE_MEDIA;
+ const file=await bucket.get(key,{range:req.headers});
+ if(!file)return new Response(null,{status:404});
+ const headers={'Content-Type':qTypes[path.split('.').pop()],'X-Content-Type-Options':'nosniff','Cache-Control':'public,max-age=86400,immutable','Accept-Ranges':'bytes','Content-Security-Policy':"default-src 'none'; sandbox"};
+ const range=file.range;
+ if(range&&Number.isInteger(range.offset)&&range.length)headers['Content-Range']='bytes '+range.offset+'-'+(range.offset+range.length-1)+'/'+file.size;
+ return new Response(req.method==='HEAD'?null:file.body,{headers,status:headers['Content-Range']?206:200})
+ }
+ if(url.origin!==ADMIN_ORIGIN||req.method!=='POST'||path!=='/quiz-media'||req.headers.get('Origin')!==ADMIN_ORIGIN||!await admin(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]))return json({},403);
+ const type=req.headers.get('Content-Type'),ext=Object.keys(qTypes).find(k=>qTypes[k]===type),size=+req.headers.get('Content-Length');
+ if(!ext||!size||size>(type.startsWith('video/')?80:10)*1048576)return json({error:'Use imagem ou GIF de até 10 MB ou vídeo MP4/WebM de até 80 MB.'},400);
+ const key='quiz-media/'+crypto.randomUUID()+'.'+ext;
+ await env.COURSE_MEDIA.put(key,req.body,{httpMetadata:{contentType:type}});
+ return json({url:'/'+key})
+ }catch{return json({error:'Falha ao acessar a mídia.'},503)}
+}
+const qConsent='Autorizo Victor do Tráfego a guardar meus dados e entrar em contato sobre o curso por e-mail ou WhatsApp. Posso cancelar pelo mesmo canal.';
+const qRate=new Map();
+function validBlocks(s,publish){
+ const media=v=>!v||typeof v==='string'&&qMedia.test(v);
+ if(!s.options.every(o=>media(o.image)&&Number.isFinite(+(o.points||0))&&Math.abs(+(o.points||0))<=1000))return false;
+ if(!s.blocks)return true;
+ const blocks=s.blocks;
+ return Array.isArray(blocks)&&blocks.length<=32&&blocks.every(b=>b&&['title','body','action','text','image','video','chart','quote','lead','price','load','logo','score','heading'].includes(b.kind)&&media(b.src)&&(!publish||!['logo','image','video'].includes(b.kind)||b.src)&&(!b.text||typeof b.text==='string'&&b.text.length<=2000))&&['action','lead','load','title','body'].every(k=>blocks.filter(b=>b.kind===k).length<=1)&&(!publish||blocks.some(b=>b.kind==='action')&&blocks.some(b=>b.kind==='title')&&(!blocks.some(b=>b.kind==='lead')||s.type!=='question'&&s.type!=='offer'))
+}
 function quizValid(q,publish){
+ if(q?.alt&&(q.alt.alt||!quizValid(q.alt,publish)))return false;
+ if(q?.bg&&!/^#[a-f0-9]{6}$/i.test(q.bg))return false;
  const str=(v,n)=>typeof v==='string'&&v.length<=n;
  if(!q||!str(q.icon,12)||!str(q.title,100)||!str(q.brand,70)||!/^#[a-f0-9]{6}$/i.test(q.color)||!Array.isArray(q.steps)||!q.steps.length||q.steps.length>40)return false;
  const ids=q.steps.map(s=>s?.id);
  if(new Set(ids).size!==ids.length||ids.some(id=>!uuid.test(id)))return false;
  if(publish&&(!q.title.trim()||q.steps.at(-1).type!=='offer'))return false;
- return q.steps.every((s,i)=>['intro','question','result','offer'].includes(s.type)&&str(s.name,60)&&str(s.title,200)&&str(s.body,1800)&&str(s.cta,70)&&Array.isArray(s.options)&&s.options.length<=12&&
+ return q.steps.every((s,i)=>['intro','question','result','offer'].includes(s.type)&&str(s.name,60)&&str(s.title,200)&&str(s.body,1800)&&str(s.cta,70)&&Array.isArray(s.options)&&s.options.length<=12&&validBlocks(s,publish)&&
  (!publish||s.title.trim()&&(s.type==='question'?s.options.length>=2:s.cta.trim()))&&
  s.options.every(o=>str(o.text,110)&&str(o.icon,12)&&str(o.next,36)&&(!publish||s.type!=='question'||o.text.trim()&&(!o.next||ids.indexOf(o.next)>i))))
 }
@@ -838,24 +871,59 @@ async function quizRoute(req,env,url){
  return row?json({id:row.id,quiz:row.live}):missing()
  }
  if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return missing();
- const limit=manage?140000:600;
+ const limit=manage?380000:2400;
  if(+req.headers.get('Content-Length')>limit)return missing();
  const raw=await req.text();if(raw.length>limit)return missing();
  const b=JSON.parse(raw);
+ if(manage&&['insights','contacts','handled','forget'].includes(b.op)){
+ if(typeof b.id!=='string'||!uuid.test(b.id))return missing();
+ if(b.op==='insights')return json(await serverDb(env,'rpc/quiz_insights',{method:'POST',body:JSON.stringify({qid:b.id})}));
+ const base='quiz_contacts?quiz_id=eq.'+b.id;
+ if(b.op==='contacts'){
+ const offset=Number.isSafeInteger(b.offset)&&b.offset>=0?b.offset:0;
+ return json(await serverDb(env,base+'&select=id,name,phone,email,created,handled,consent&order=created.desc&limit=100&offset='+offset))
+ }
+ if(typeof b.contact!=='string'||!uuid.test(b.contact))return missing();
+ await serverDb(env,base+'&id=eq.'+b.contact,b.op==='forget'?{method:'DELETE'}:{method:'PATCH',body:JSON.stringify({handled:!!b.handled})});
+ return json({ok:true})
+ }
  if(!manage){
  if(!uuid.test(b.visit)||!uuid.test(b.id)||typeof b.step!=='string'||typeof b.visit!=='string'||typeof b.id!=='string')return missing();
+ const key=req.headers.get('CF-Connecting-IP')||'unknown',minute=Math.floor(Date.now()/60000);
+ if(qRate.size>8000)qRate.clear();
+ const rate=qRate.get(key)||{};
+ if(rate.minute!==minute)Object.assign(rate,{minute,n:0,c:0});
+ qRate.set(key,rate);
+ if(++rate.n>600||b.step==='lead'&&++rate.c>15)return json({error:'Aguarde um minuto.'},429);
  const row=(await serverDb(env,'victor_quizzes?select=id,live&slug=eq.'+slug+'&live=not.is.null'))[0];
- if(!row||row.id!==b.id||!['visit','complete','checkout'].includes(b.step)&&!row.live.steps.some(s=>s.id===b.step))return missing();
- await serverDb(env,'victor_quiz_events',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates'},body:JSON.stringify({quiz_id:row.id,visit:b.visit,step:b.step})});
+ if(!row||row.id!==b.id)return missing();
+ const variant=b.variant==='B'&&row.live.alt?'B':'A',q=variant==='B'?row.live.alt:row.live;
+ const edition=row.live.edition||null;
+ if(edition&&b.edition!==edition)return json({error:'Atualize o quiz.'},409);
+ const next=b.step.startsWith('next-'),s=q.steps.find(t=>t.id===(next?b.step.slice(5):b.step));
+ if(b.step==='lead'){
+ const {name,email,phone}=b;
+ if(!q.steps.some(t=>t.blocks?.some(k=>k.kind==='lead'))||b.consent!==true||typeof name!=='string'||!name.trim()||name.length>80||typeof email!=='string'||typeof phone!=='string'||!email&&!phone||email&&(email.length>254||!/^\S+@\S+\.\S+$/.test(email))||phone&&!/^\d{10,15}$/.test(phone))return missing();
+ await serverDb(env,'quiz_contacts?on_conflict=quiz_id,visit',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates'},body:JSON.stringify({quiz_id:row.id,visit:b.visit,name:name.trim(),email,phone,consent:qConsent})});
+ return json({ok:true})
+ }
+ if(!s&&!['visit','complete','checkout'].includes(b.step))return missing();
+ const event={quiz_id:row.id,visit:b.visit,step:b.step,variant,edition};
+ if(b.step==='visit'&&typeof b.campaign==='string'&&/^[\w .-]{1,100}$/.test(b.campaign))event.campaign=b.campaign;
+ if(next){
+ if(Number.isInteger(b.ms)&&b.ms>=0&&b.ms<=1800000)event.duration_ms=b.ms;
+ if(s.type==='question'&&Array.isArray(b.answers))event.answers=s.options.filter((o,i)=>b.answers.includes(i)).map(o=>o.text);
+ }
+ await serverDb(env,'victor_quiz_events',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates'},body:JSON.stringify(event)});
  return json({ok:true})
  }
  if(typeof b.slug!=='string'||!['save','publish','hide'].includes(b.op)||!qSlug.test(b.slug)||!quizValid(b.draft,b.op==='publish'))return json({error:'Revise os títulos, botões e alternativas. Os desvios devem avançar e a última etapa deve ser uma oferta.'},400);
  if(b.id&&(!uuid.test(b.id)||!Number.isInteger(b.rev)))return missing();
  const row={draft:b.draft,slug:b.slug,updated:new Date().toISOString(),rev:b.id?b.rev+1:1};
- if(b.op==='publish')row.live=b.draft;
+ if(b.op==='publish'){row.draft.edition=crypto.randomUUID();row.live=row.draft;}
  if(b.op==='hide')row.live=null;
  const result=await serverDb(env,'victor_quizzes?select=id,rev,slug'+(b.id?'&id=eq.'+b.id+'&rev=eq.'+b.rev+'&slug=eq.'+b.slug:''),{method:b.id?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(row)});
- return result?.length?json(result[0]):json({error:'Versão alterada em outra janela. Reabra o quiz antes de continuar.'},409)
+ return result?.length?json({...result[0],edition:row.draft.edition}):json({error:'Versão alterada em outra janela. Reabra o quiz antes de continuar.'},409)
  }catch(e){return json({error:e.httpStatus===409?'Esse endereço já está em uso.':'Não foi possível processar o quiz.'},e.httpStatus===409?409:503)}
 }
 
@@ -941,10 +1009,11 @@ async function metaAds(req,env,url){
 }
 
 export default {async scheduled(event,env,ctx){ctx.waitUntil(reconcileStore(env).catch(()=>console.error('Store reconciliation unavailable')));ctx.waitUntil(checkPendingCard(env).catch(()=>console.error('Card status check unavailable')));ctx.waitUntil(processAccessEmails(env).catch(e=>console.error('Access email queue unavailable',e?.name||'Error')))},async fetch(req,env,ctx){let url=new URL(req.url),path=url.pathname;
+if(path==='/quiz-media'||path.startsWith('/quiz-media/'))return quizMedia(req,url,env);
 if(path==='/api/quizzes'||path.startsWith('/api/quiz/'))return quizRoute(req,env,url);
 if(url.origin===STORE_ORIGIN&&req.method==='GET'){
  if(path==='/quiz.js')return env.ASSETS.fetch(req);
- if(/^\/quiz\/[a-z0-9-]{3,80}\/?$/.test(path))return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Victor do Tráfego</title><body style="margin:0;background:#081223;color:white"><main id="quizRoot"></main><script type="module" src="/quiz.js"></script></body></html>',{headers:{'Content-Type':'text/html;charset=UTF-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}})
+ if(/^\/quiz\/[a-z0-9-]{3,80}\/?$/.test(path))return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Victor do Tráfego</title><body style="margin:0;background:#081223;color:white"><main id="quizRoot"></main><script type="module" src="/quiz.js"></script></body></html>',{headers:{'Content-Type':'text/html;charset=UTF-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}})
 }
 if(path==='/api/meta-ads')return metaAds(req,env,url);
 if(url.origin===ADMIN_ORIGIN){

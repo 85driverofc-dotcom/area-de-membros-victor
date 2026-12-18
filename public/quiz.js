@@ -38,6 +38,24 @@ const css=`
 .qz .viewer{position:fixed;inset:0;overflow:auto;z-index:105;padding:14px;background:#071224}
 .qz .warn{color:#ffbca8}.qz #qSteps .qbar button{padding:7px 9px;font-size:12px}.qz .side select{max-width:100%}
 @media(max-width:930px){.qz .workspace{display:block;overflow:auto}.qz .workspace>div{overflow:visible}.qz .edit .top{padding:8px;gap:5px}.qz .top button{padding:8px}.qz .step{width:auto;display:inline-flex;margin:3px}.qz .screen{min-height:420px}.qz .grid{grid-template-columns:1fr}.qz .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.qz .big{font-size:20px}}
+.qz .screen{background:linear-gradient(#0002,#0002),var(--bgq,#07132b)}
+.qz .screen,.qz .screen :is(h1,h2,.back){color:var(--ink)}
+.qz .screen p,.qz .qlead label{color:var(--sub)}
+.qz .screen button,.qz .screen .qprice,.qz .screen .qprice p,.qz .screen blockquote{color:white}
+.qz .screen :is(h1,h2,button){font-family:inherit}
+.qz .screen :is(button,img,video,.qprice){border-radius:var(--rq,12px)}
+.qz .qb:not([hidden]),.qz .qlead{display:grid;gap:12px;min-width:0}
+.qz .qb img,.qz video{max-width:100%;object-fit:contain;margin:auto}
+.qz .qb .image,.qz video{width:100%}.qz .qb img.logo{max-width:115px;max-height:90px}
+.qz .qprice,.qz blockquote{margin:0;background:#152743;padding:16px;border-left:3px solid var(--accent)}
+.qz .qprice b{font-size:25px}.qz .qlead label{margin:0;text-align:left}
+.qz .piece{width:100%;display:block;text-align:left;margin:6px 0;cursor:grab}
+.qz #qFields .qbar{gap:4px}.qz #qFields button{padding:9px;font-size:13px}
+.qz .canvas .qb{cursor:pointer;outline-offset:4px}.qz .canvas .qb:is(:hover,.picked){outline:1px dashed #74acff}
+.qz .viewer a{color:#88c8ff}.qz .report{max-width:1050px;margin:auto}
+.qz .qload{color:#99cdff;font-size:18px}
+@media(prefers-reduced-motion:no-preference){.qz .viewer .qb,#quizRoot .qb{animation:quizIn .22s ease-out}.qz .qload{animation:quizIn .5s infinite alternate}}
+@keyframes quizIn{from{opacity:.4;transform:translateY(5px)}}
 `
 const style=document.createElement('style');style.textContent=css;document.head.append(style)
 function step(type,name=names[type],title='',options=[],body=''){
@@ -53,47 +71,136 @@ function template(){
  step('offer','Oferta','Tráfego com Victor',[],'Aprenda a criar anúncios no Meta Ads para divulgar seu negócio local. Acesse o curso por R$ 97,00.')
  ]}
 }
-function markup(q,index,chosen=[],back=false){
- const s=q.steps[index],question=s.type==='question',manual=s.multi||!s.auto
- return `<progress aria-label="Progresso" value="${index+1}" max="${q.steps.length}"></progress><i>${esc(q.brand)}</i><h1>${esc(s.title)}</h1>${s.body?'<p>'+esc(s.body)+'</p>':''}
- ${question?s.options.map((o,i)=>`<button data-answer="${i}" aria-pressed="${chosen.includes(i)}" class="${chosen.includes(i)?'sel':''}"><em>${esc(o.icon)}</em><span class="push">${esc(o.text)}</span>${chosen.includes(i)?'✓':'›'}</button>`).join(''):''}
- ${!question||manual?'<button class="cta" data-next '+(question&&!chosen.length?'disabled':'')+'>'+esc(s.cta||'Continuar')+'</button>':''}
- ${back?'<button class="back" data-back>‹ Voltar</button>':''}<small role="status"></small>`
+function course(){
+ const q=template(),[intro,experience,goal,budget,result,offer]=q.steps
+ q.title='Diagnóstico de anúncios locais'
+ intro.body='Descubra o que testar no próximo anúncio do seu negócio local.'
+ const business=step('question','Negócio','Qual é o seu tipo de negócio?',[['🛒','Comércio'],['🍽','Alimentação'],['🛠','Serviços'],['📍','Outro']])
+ business.variable='negocio';goal.variable='objetivo'
+ experience.options.forEach((o,j)=>o.points=Math.min(2,j))
+ const pain=step('question','Desafio','O que mais dificulta anunciar hoje?',[['💡','Escolher a oferta'],['📍','Definir o público'],['📊','Entender os números']])
+ const contact=step('intro','Contato','Quer receber orientações sobre o curso?')
+ contact.blocks=[{kind:'title'},{kind:'lead',text:'Se quiser, deixe seu contato.'},{kind:'action'}]
+ contact.cta='Ver meu diagnóstico'
+ result.blocks=[{kind:'load',text:'Preparando seu resultado…'},{kind:'title'},{kind:'heading',text:'{{negocio}} · {{objetivo}}'},{kind:'score',limit:2,low:'Comece com uma oferta e uma região. Evite dividir o orçamento em vários anúncios.',text:'Compare o custo por cliente em duas versões da mesma oferta, mudando apenas a imagem.'},{kind:'action'}]
+ const example=step('result','Exemplo','Uma oferta fácil de entender',[],'Em vez de “Conheça nossa loja”, experimente “Escolha seu presente pelo WhatsApp e retire hoje na loja”. Adapte a promessa ao que você entrega.')
+ const measure=step('result','Métrica','Quanto custa conquistar um cliente?',[],'Se você investiu R$ 30 e conseguiu 3 clientes, cada cliente custou R$ 10. Compare esse valor com a margem de cada venda.')
+ const plan=step('result','Plano','Seu plano de ação',[],'Defina a oferta, escolha a região e acompanhe quantas pessoas compraram depois de ver seu anúncio.')
+ plan.cta='Conhecer o curso'
+ q.steps=[intro,business,experience,pain,goal,budget,contact,result,example,measure,plan,offer]
+ return q
 }
-function player(root,q,live){
- let index=0,chosen=[],history=[],busy=false,visit=uid()
- if(live)try{const key='quiz-'+live.id;visit=sessionStorage.getItem(key)||visit;sessionStorage.setItem(key,visit)}catch{}
- const send=async step=>{
- if(!live)return
- try{await fetch(live.api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step,id:live.id,visit}),keepalive:true})}catch{}
+const kinds={title:'Título da etapa',body:'Texto de apoio',action:'Respostas e botão',heading:'Subtítulo',text:'Texto',logo:'Logomarca',image:'Imagem ou GIF',video:'Vídeo',chart:'Gráfico de pontos',score:'Diagnóstico',quote:'Depoimento',price:'Oferta e garantia',lead:'Contato opcional',load:'Preparar resultado'}
+function blocks(s){
+ return s.blocks??=['title','body','action'].map(kind=>({kind}))
+}
+function theme(v,q){
+ v.style.setProperty('--accent',q.color)
+ const bg=q.bg||'#07132b'
+ v.style.setProperty('--bgq',bg)
+ const light=[1,3,5].reduce((a,j,i)=>a+parseInt(bg.slice(j,j+2),16)*[.299,.587,.114][i],0)>155
+ v.style.setProperty('--ink',light?'#07132b':'#fff')
+ v.style.setProperty('--sub',light?'#112339':'#c6d6eb')
+ v.style.setProperty('--rq',Math.max(0,Math.min(34,+(q.radius??12)||0))+'px')
+ v.style.fontFamily=['system-ui','Georgia','Arial'][+q.font]||'system-ui'
+}
+function vars(q,history,name){
+ let values=Object.create(null),score=0
+ for(const h of history){
+ const s=q.steps[h.index];if(s.type!=='question')continue
+ const opts=h.chosen.map(n=>s.options[n]).filter(Boolean)
+ score+=opts.reduce((v,o)=>v+Number(o.points||0),0)
+ if(s.variable)values[s.variable]=opts.map(o=>o.text).join(', ')
+ }
+ return {...values,nome:name||'você',pontos:score}
+}
+const consent='Autorizo Victor do Tráfego a guardar meus dados e entrar em contato sobre o curso por e-mail ou WhatsApp. Posso cancelar pelo mesmo canal.'
+function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},captured=false){
+ const s=q.steps[index],question=s.type==='question',manual=s.multi||!s.auto
+ const txt=v=>esc(String(v||'').replace(/\{\{([\w]+)\}\}/g,(_,k)=>Object.hasOwn(values,k)?values[k]:''))
+ const actions=(question?s.options.map((o,i)=>`<button data-answer="${i}" aria-pressed="${chosen.includes(i)}" class="${chosen.includes(i)?'sel':''}">${o.image?'<img width="64" height="60" alt="" src="'+esc(o.image)+'">':'<em>'+esc(o.icon)+'</em>'}<span class="push">${txt(o.text)}</span>${chosen.includes(i)?'✓':'›'}</button>`).join(''):'')+
+ (!question||manual?'<button class="cta" data-next '+(question&&!chosen.length?'disabled':'')+'>'+txt(s.cta||'Continuar')+'</button>':'')
+ const content=blocks(s).map((b,i)=>{
+ let out='',t=txt(b.text)
+ switch(b.kind){
+ case 'title':out='<h1>'+txt(s.title)+'</h1>';break
+ case 'body':out=s.body?'<p>'+txt(s.body)+'</p>':'';break
+ case 'action':out=actions;break
+ case 'heading':out='<h2>'+t+'</h2>';break
+ case 'text':out='<p>'+t+'</p>';break
+ case 'logo':case 'image':if(b.src)out='<img class="'+b.kind+'" src="'+esc(b.src)+'" alt="'+t+'">';break
+ case 'video':if(b.src)out='<video controls playsinline preload="metadata" src="'+esc(b.src)+'"></video>';break
+ case 'quote':out='<blockquote>“'+t+'”<br><small>'+txt(b.author)+'</small></blockquote>';break
+ case 'price':out='<div class="qprice"><b>'+t+'</b><p>'+txt(b.guarantee)+'</p></div>';break
+ case 'score':out='<p class="qprice">'+txt(values.pontos>=Number(b.limit||0)?b.text:b.low)+'</p>';break
+ case 'chart':out='<b>'+t+' · '+values.pontos+' pontos</b><progress aria-label="Pontuação" value="'+Math.max(0,values.pontos)+'" max="'+Math.max(1,+b.limit||10)+'"></progress>';break
+ case 'load':out='<div class="qload">'+t+'</div>';break
+ case 'lead':if(!captured)out=`<div class="qlead"><b>${t}</b><label>Nome<input name="name" maxlength="80" autocomplete="given-name"></label><label>WhatsApp<input type="tel" name="phone" maxlength="22" autocomplete="tel"></label><label>E-mail<input type="email" name="email" maxlength="254" autocomplete="email"></label><label><input type="checkbox" name="consent"> ${consent}</label><small>Opcional. Continue sem marcar para não enviar seus dados.</small></div>`;break
+ }
+ return out?'<div class="qb" data-block="'+i+'" style="text-align:'+(['left','right'].includes(b.align)?b.align:'center')+'">'+out+'</div>':''
+ }).join('')
+ return `<progress aria-label="Progresso" value="${index+1}" max="${q.steps.length}"></progress><i>${esc(q.brand)}</i>${content}${back?'<button class="back" data-back>‹ Voltar</button>':''}<small role="status" aria-live="polite"></small>`
+}
+function player(root,quiz,live){
+ const key='qz3-'+live?.id+'-'+(quiz.edition||'legacy')
+ let store={},name='',index=0,chosen=[],history=[],busy=false,start=Date.now(),captured=false
+ if(live)try{store=JSON.parse(sessionStorage.getItem(key)||'{}')||{}}catch{}
+ const variant=live&&quiz.alt&&(store.variant?store.variant==='B':Math.random()<.5)?'B':'A',q=variant==='B'?quiz.alt:quiz
+ const visit=store.visit||uid(),query=new URLSearchParams(location.search)
+ const campaign=query.get('campaign_id')||query.get('utm_campaign')
+ if(q.steps[store.index]&&Array.isArray(store.history)){index=store.index;history=store.history;captured=!!store.captured}
+ function persist(){if(live)try{sessionStorage.setItem(key,JSON.stringify({index,history,variant,visit,captured}))}catch{}}
+ const send=async(step,more={})=>{
+ if(!live)return true
+ try{return (await fetch(live.api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({step,id:live.id,visit,edition:quiz.edition,variant,campaign,...more}),keepalive:true})).ok}catch{return false}
  }
  function draw(){
- root.style.setProperty('--accent',q.color)
- root.innerHTML=markup(q,index,chosen,history.length)
- root.scrollTop=0
+ theme(root,q);root.innerHTML=markup(q,index,chosen,history.length,vars(q,history,name),captured)
  }
- function enter(){draw();send(q.steps[index].id);if(q.steps[index].type==='offer')send('complete')}
+ function enter(){
+ persist();draw();start=Date.now();send(q.steps[index].id);if(q.steps[index].type==='offer')send('complete')
+ root.closest('.viewer')?.scrollTo(0,0)
+ if(live)window.scrollTo(0,0)
+ const loader=root.querySelector('.qload')
+ if(loader){
+ const boxes=[...root.querySelectorAll('.qb')].filter(el=>!el.contains(loader))
+ boxes.forEach(el=>el.hidden=true)
+ setTimeout(()=>{loader.parentElement.hidden=true;boxes.forEach(el=>el.hidden=false)},matchMedia('(prefers-reduced-motion: reduce)').matches?0:1000)
+ }
+ }
  send('visit');enter()
  root.onclick=async e=>{
  const b=e.target.closest('button');if(!b||busy)return
- const s=q.steps[index]
+ const s=q.steps[index],msg=root.querySelector('[role=status]')
  if(b.hasAttribute('data-back')){({index,chosen}=history.pop());enter();return}
  if(b.hasAttribute('data-answer')){
  const n=+b.dataset.answer
  chosen=s.multi?(chosen.includes(n)?chosen.filter(x=>x!==n):[...chosen,n]):[n]
- if(s.multi||!s.auto){draw();return}
+ if(s.multi||!s.auto){
+ root.querySelectorAll('[data-answer]').forEach((el,j)=>{const on=chosen.includes(j);el.classList.toggle('sel',on);el.setAttribute('aria-pressed',String(on));el.lastChild.textContent=on?'✓':'›'})
+ root.querySelector('[data-next]').disabled=!chosen.length;return
+ }
+ }
+ const input=k=>root.querySelector('[name='+k+']')
+ if(input('consent')?.checked){
+ const n=input('name').value.trim(),phone=input('phone').value.replace(/\D/g,''),email=input('email').value.trim()
+ if(!n||!phone&&!email||phone&&!/^\d{10,15}$/.test(phone)||email&&!/^\S+@\S+\.\S+$/.test(email)){msg.textContent='Informe o nome e um WhatsApp com DDD ou e-mail válido.';return}
+ busy=true;const ok=await send('lead',{name:n,email,phone,consent:true});busy=false
+ if(!ok){msg.textContent='Não foi possível salvar. Tente novamente ou desmarque a autorização para seguir.';return}
+ captured=true;name=n.split(' ')[0]
  }
  if(s.type==='offer'){
- if(!live){root.querySelector('small').textContent='Prévia concluída. O checkout só abre no link publicado.';return}
+ if(!live){msg.textContent='Prévia concluída. O checkout só abre no link publicado.';return}
  busy=true;b.textContent='Abrindo checkout…'
  const url=new URL('/checkout/trafego-descomplicado',location.origin)
- for(const [k,v] of new URLSearchParams(location.search))if(/^(utm_[a-z_]+|campaign_id|adset_id|ad_id|fbclid)$/.test(k)&&v.length<=500)url.searchParams.set(k,v)
+ for(const [k,v] of query)if(/^(utm_[a-z_]+|campaign_id|adset_id|ad_id|fbclid)$/.test(k)&&v.length<=500)url.searchParams.set(k,v)
  url.searchParams.set('quiz_id',live.id);url.searchParams.set('visit_id',visit)
  await Promise.race([send('checkout'),new Promise(r=>setTimeout(r,1600))]);location.assign(url);return
  }
  const dest=s.type==='question'?s.options.find((o,i)=>chosen.includes(i)&&o.next)?.next:null
  const next=dest?q.steps.findIndex(t=>t.id===dest):index+1
- if(next<=index||next>=q.steps.length){root.querySelector('small').textContent='Revise a próxima etapa no editor.';return}
+ if(next<=index||next>=q.steps.length){msg.textContent='Revise a próxima etapa no editor.';return}
+ send('next-'+s.id,{ms:Date.now()-start,answers:chosen})
  history.push({index,chosen});index=next;chosen=[];enter()
  }
 }
@@ -123,7 +230,7 @@ export async function studio(root,token){
  root.onclick=null;root.innerHTML='Carregando quizzes…'
  try{items=await api()}catch(e){root.textContent=e.message;return}
  const total=fn=>items.reduce((n,x)=>n+(fn(x)||0),0)
- root.innerHTML=`<div class="qbar"><span class="push muted">Totais acumulados · sessões por aba</span>${btn('＋ Novo quiz','new','blue')}</div>
+ root.innerHTML=`<div class="qbar"><span class="push muted">Totais acumulados · sessões por aba</span>${btn('Modelo de 12 etapas','course')}${btn('＋ Novo quiz','new','blue')}</div>
  <div class="grid stats">${[['Visitas',total(x=>x.stats?.visit)],['Conclusões',total(x=>x.stats?.complete)],['Vendas pagas',total(x=>x.paid.sales)],['Faturamento',brl(total(x=>x.paid.gross))]].map(([l,n])=>'<div class="panel pad"><span class="muted">'+l+'</span><strong class="big">'+n+'</strong></div>').join('')}</div>
  <div class="qbar"><h2 class="push">Meus quizzes</h2><input type="search" aria-label="Buscar quiz" placeholder="Buscar quiz" value="${esc(search)}"><select aria-label="Status"><option value="">Todos os status</option><option value="1">Publicado</option><option value="0">Rascunho</option></select></div><div class="grid" id="quizCards"></div>`
  const sel=root.querySelector('select');sel.value=filter;sel.onchange=()=>{filter=sel.value;cards()}
@@ -135,7 +242,7 @@ export async function studio(root,token){
  return `<article data-index="${i}" class="panel"><div class="cover" style="background:linear-gradient(135deg,#07173a,${esc(q.color)})">${esc(q.title)}<i>${esc(q.icon)}</i></div>
  <div class="pad"><div class="qbar"><b class="push">${q.steps.length} etapas</b><span class="${x.published?'pill':'muted'}">${x.published?(x.changed?'Publicado · alterações pendentes':'● Publicado'):'Rascunho'}</span></div>
  <p>${n} visitas · ${n?Math.round(k/n*100)+'% de conclusão':'Sem visitas'} · ${x.paid.sales} vendas</p>
- <div class="qbar">${btn('Editar quiz','edit','blue')}${btn('Visualizar','preview')}${btn('Duplicar','copy')}</div>
+ <div class="qbar">${btn('Editar quiz','edit','blue')}${btn('Visualizar','preview')}${btn('Duplicar','copy')}${btn('Resultados','report')}${btn('Contatos','leads')}</div>
  ${x.published?'<div class="qbar"><a href="'+publicLink(x)+'" target="_blank" rel="noopener" style="color:#8ac4ff">Abrir link ↗</a>'+btn('Copiar link','link')+btn('Despublicar','hide')+'</div>':''}
  <details><summary>Desempenho por etapa</summary><p class="muted">Sessões por etapa do rascunho atual. O total inclui versões anteriores.</p>${q.steps.map(s=>'<p>'+esc(s.name)+' · '+(x.stats?.[s.id]||0)+'</p>').join('')}<p>Chegaram à oferta · ${k}</p><p>Cliques no checkout · ${x.stats?.checkout||0}</p><b>Receita paga · ${brl(x.paid.gross)}</b></details></div></article>`
  }).join('')||'<div class="panel pad">Nenhum quiz encontrado.</div>'
@@ -144,6 +251,8 @@ export async function studio(root,token){
  root.onclick=async e=>{
  const b=e.target.closest('[data-act]');if(!b)return
  const a=b.dataset.act,x=items[b.closest('article')?.dataset.index]
+ if(a==='report'||a==='leads')return report(x,a==='leads')
+ if(a==='course')return edit({draft:course(),slug:'curso-'+uid().slice(0,8)})
  if(a==='new')return edit({draft:template(),slug:'quiz-'+uid().slice(0,8)})
  if(a==='edit')return edit(structuredClone(x))
  if(a==='preview')return preview(root,x.draft)
@@ -152,46 +261,140 @@ export async function studio(root,token){
  if(a==='hide'&&confirm('Retirar o quiz do ar e manter o rascunho?'))try{await api({...x,op:'hide'});await home()}catch(err){alert(err.message)}
  }
  }
+ async function report(x,contacts,offset=0){
+ const v=document.createElement('div');v.className='viewer'
+ v.innerHTML='<div class="report"><div class="qbar"><h2 class="push">'+esc(x.draft.title)+' · '+(contacts?'Contatos':'Resultados')+'</h2>'+btn('Fechar','close')+'</div><section>Carregando…</section></div>'
+ const panel=v.querySelector('section')
+ root.append(v)
+ let rows=[]
+ v.onclick=async e=>{
+ e.stopPropagation()
+ const a=e.target.dataset.act
+ if(!a)return
+ if(a==='close')return v.remove()
+ try{
+ if(a==='forget'||a==='handled'){
+ const r=rows[+e.target.closest('article').dataset.row]
+ if(a==='forget'&&!confirm('Apagar definitivamente este contato?'))return
+ await api({id:x.id,op:a,contact:r.id,handled:!r.handled})
+ }
+ v.remove();report(x,true,offset+(a==='more'?100:a==='prev'?-100:0))
+ }catch(err){alert(err.message)}
+ }
+ try{
+ const data=await api({op:contacts?'contacts':'insights',id:x.id,offset})
+ if(contacts){
+ rows=data
+ panel.innerHTML='<p>Contatos autorizados · confira as vendas antes de retomar a conversa.</p>'+rows.map((r,j)=>{
+ const tel=r.phone||''
+ return `<article data-row="${j}" class="panel pad"><b>${esc(r.name)}</b> · ${new Date(r.created).toLocaleString('pt-BR')}<div class="qbar">${tel?'<a target="_blank" rel="noopener" href="https://wa.me/'+(tel.length<=11?'55':'')+esc(tel)+'">WhatsApp · '+esc(tel)+'</a>':''}${r.email?'<a href="mailto:'+encodeURIComponent(r.email)+'">'+esc(r.email)+'</a>':''}${btn(r.handled?'✓ Atendido · reabrir':'Marcar atendido','handled')}${btn('Excluir','forget')}</div><small>${esc(r.consent)}</small></article>`
+ }).join('')+(rows.length?'':'Nenhum contato nesta página.')+(offset?btn('Anterior','prev'):'')+(rows.length===100?btn('Mais','more'):'')
+ return
+ }
+ const segments=data.segments||[],rate=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—'
+ panel.innerHTML='<p>Abandono após 30 minutos sem avanço. Tempo médio de quem avançou. Cada publicação inicia uma nova comparação.</p>'
+ if(!segments.length)panel.innerHTML+='<p>Ainda não há visitas registradas.</p>'
+ for(const edition of new Set(segments.map(t=>t.edition))){
+ panel.innerHTML+='<h2>'+(edition===x.draft.edition?'Última publicação':'Versão '+esc(edition?.slice(0,8)||'inicial'))+'</h2>'
+ for(const variant of ['A','B']){
+ const match=r=>r.variant===variant&&r.edition===edition,group=segments.filter(match)
+ if(!group.length)continue
+ const total=k=>group.reduce((sum,t)=>sum+t[k],0),visits=total('visits')
+ const q=variant==='B'?x.draft.alt:x.draft
+ const steps=(data.steps||[]).filter(match),idx=t=>q?.steps.findIndex(s=>s.id===t.step)??-1
+ panel.innerHTML+=`<article class="panel pad"><h3>Variante ${variant} · ${visits} visitas · ${rate(total('completed'),visits)} chegaram à oferta · ${total('sales')} vendas · ${brl(total('gross')/visits)} por visita</h3>${group.map(t=>'<p>'+esc(t.campaign)+' · '+t.visits+' visitas · '+t.completed+' conclusões · '+t.sales+' vendas · '+brl(t.gross)+'</p>').join('')}${steps.sort((a,b)=>idx(a)-idx(b)).map(t=>{
+ const s=q?.steps[idx(t)],answers=(data.choices||[]).filter(c=>match(c)&&c.step===t.step).sort((a,b)=>b.n-a.n)
+ return '<hr><b>'+esc(s?.name||t.step)+'</b> · '+t.views+' visitas '+(s?.type==='offer'?'':' · '+t.advanced+' avanços · '+t.dropped+' abandonos ('+rate(t.dropped,t.views)+') · '+(t.seconds??'—')+' s')+'<p class="muted">'+answers.map(c=>esc(c.label)+' ('+c.n+')').join(' · ')+'</p>'
+ }).join('')}</article>`
+ }
+ }
+ }catch(err){panel.textContent=err.message}
+ }
  function edit(x){
- const q=x.draft
- let i=0,tab=0,wide=false,dirty=!x.id,busy=false,drag=-1
+ const base=x.draft;let q=base,bi=0,dragBlock=-1
+ let i=0,tab=3,wide=false,dirty=!x.id,busy=false,drag=-1
  root.innerHTML=`<div class="edit"><div class="top">${btn('← Voltar','exit')}<input aria-label="Título do quiz" maxlength="100" data-q="title" value="${esc(q.title)}"><span class="push muted" role="status"></span>${btn('Salvar rascunho','save')}${btn('Visualizar','preview')}${btn('Publicar','publish','blue')}</div>
  <div class="workspace"><div class="side" id="qSteps"></div><div class="canvas"><div class="qbar" style="justify-content:center">${btn('Celular','mobile')}${btn('Desktop','desktop')}</div><div class="screen"></div></div><div class="side" id="qFields"></div></div></div>`
  const $=s=>root.querySelector(s),note=t=>$('[role=status]').textContent=t
  const mark=()=>{dirty=true;note('Não salvo')}
  note(dirty?'Novo rascunho':'Salvo')
  function show(){
- const v=$('.screen');v.classList.toggle('wide',wide);v.style.setProperty('--accent',q.color)
- v.innerHTML=markup(q,i,[],i>0)
+ const v=$('.screen');v.classList.toggle('wide',wide);theme(v,q)
+ v.innerHTML=markup(q,i,[],i>0,{nome:'Victor',negocio:'Comércio',objetivo:'WhatsApp',pontos:2})
+ if(tab===3)v.querySelector('[data-block="'+bi+'"]')?.classList.add('picked')
  for(const a of ['desktop','mobile'])$('[data-act='+a+']').classList.toggle('sel',wide===(a==='desktop'))
  }
  function stages(){
- $('#qSteps').innerHTML=`<h2>Etapas</h2>${q.steps.map((s,n)=>`<button draggable="true" class="step ${n===i?'blue':''}" data-index="${n}" data-act="select"><b>⠿ ${String(n+1).padStart(2,'0')}</b>${esc(s.name)}</button>`).join('')}
+ $('#qSteps').innerHTML=`<div class="qbar">${btn('Versão A','A',q===base?'blue':'')}${btn(base.alt?'Versão B':'＋ Teste A/B','B',q!==base?'blue':'')}${base.alt?btn('Remover B','endB'):''}</div>${base.alt?'<small>Divisão aleatória 50/50 por sessão. Publicar inclui A e B.</small>':''}<h2>Etapas</h2>${q.steps.map((s,n)=>`<button draggable="true" class="step ${n===i?'blue':''}" data-index="${n}" data-act="select"><b>⠿ ${String(n+1).padStart(2,'0')}</b>${esc(s.name)}</button>`).join('')}
  <div class="qbar">${btn('↑','up')}${btn('↓','down')}${btn('Duplicar','duplicate')}${btn('Excluir','delete')}</div>
  <label>Adicionar etapa<select id="qType">${Object.entries(names).map(([k,v])=>'<option value="'+k+'" '+(k==='question'?'selected':'')+'>'+v+'</option>').join('')}</select></label>${btn('＋ Adicionar etapa','add')}
  <label>Endereço do quiz<input id="qSlug" maxlength="80" value="${esc(x.slug)}" ${x.id?'disabled':''}></label><small class="muted">Defina antes de salvar. O link fica fixo após o primeiro salvamento.</small>`
  }
+ const single=['title','body','action','lead','load']
+ function upload(video=false,j=''){
+ return `<label>${video?'Vídeo MP4/WebM · 80 MB':'Imagem ou GIF · 10 MB'}<input type="file" data-upload="${j}" accept="${video?'video/mp4,video/webm':'image/jpeg,image/png,image/gif,image/webp'}"></label><small>Mídia pública por link desde o envio.</small>`
+ }
+ function blockPanel(s){
+ const list=blocks(s);bi=Math.min(bi,list.length-1)
+ const b=list[bi],k=b.kind
+ const field=(title,key,number=false)=>`<label>${title}${number?'<input type="number" data-prop="'+key+'" value="'+esc(b[key])+'">':'<textarea maxlength="2000" data-prop="'+key+'">'+esc(b[key])+'</textarea>'}</label>`
+ let out='<small class="muted">Arraste para ordenar ou clique na prévia para editar.</small>'+list.map((v,j)=>`<button draggable="true" data-bi="${j}" data-act="pick" data-index="${j}" class="piece ${j===bi?'sel':''}">⠿　${kinds[v.kind]}</button>`).join('')
+ out+='<div class="qbar">'+btn('↑','rise')+btn('↓','fall')+(!single.includes(k)?btn('Duplicar','cloneBlock'):'')+(!['title','action'].includes(k)?btn('Excluir','erase'):'')+'</div>'
+ out+='<label>Inserir bloco<select id="kind">'+Object.entries(kinds).filter(([key])=>!(single.includes(key)&&list.some(t=>t.kind===key))&&!(key==='lead'&&['question','offer'].includes(s.type))).map(([key,v])=>'<option value="'+key+'">'+v+'</option>').join('')+'</select></label>'+btn('＋ Adicionar bloco','insert','blue')+'<h3>'+kinds[k]+'</h3>'
+ if(['title','action','body'].includes(k))out+=btn('Editar conteúdo','tab0')
+ else{
+ if(['logo','image','video'].includes(k))out+=upload(k==='video')
+ if(k!=='video')out+=field(['image','logo'].includes(k)?'Descrição da imagem':k==='score'?'Mensagem a partir do limite':'Texto','text')
+ if(k==='quote')out+=field('Autor','author')
+ if(k==='price')out+=field('Condições e garantia','guarantee')
+ if(['score','chart'].includes(k))out+=field(k==='score'?'Limite de pontos':'Máximo do gráfico','limit',true)
+ if(k==='score')out+=field('Mensagem abaixo do limite','low')
+ }
+ return out+'<label>Alinhamento<select data-prop="align">'+['center','left','right'].map((v,n)=>'<option value="'+v+'" '+(v===b.align?'selected':'')+'>'+['Centro','Esquerda','Direita'][n]+'</option>').join('')+'</select></label><small>Personalize com {{nome}}, {{negocio}}, {{objetivo}} ou {{pontos}}. Vincule as respostas em Lógica.</small>'
+ }
+ function swapBlock(from,to){
+ const list=blocks(q.steps[i])
+ if(from<0||to<0||to>=list.length||from===to)return
+ list.splice(to,0,list.splice(from,1)[0]);bi=to;mark();fields();show()
+ }
  function fields(){
  const s=q.steps[i],ask=s.type==='question'
  const input=(l,k,n,global=false)=>`<label>${l}<input maxlength="${n}" data-${global?'q':'s'}="${k}" value="${esc((global?q:s)[k])}"></label>`
- let html='<h2>Editar '+names[s.type].toLowerCase()+'</h2><div class="qbar">'+['Conteúdo','Estilo','Lógica'].map((v,j)=>btn(v,'tab'+j,j===tab?'blue':'')).join('')+'</div>'
- if(tab===0){
+ let html='<h2>Editar '+names[s.type].toLowerCase()+'</h2><div class="qbar">'+['Conteúdo','Estilo','Lógica','Blocos'].map((v,j)=>btn(v,'tab'+j,j===tab?'blue':'')).join('')+'</div>'
+ if(tab===3)html+=blockPanel(s)
+ else if(tab===0){
  html+=input('Nome da etapa','name',60)+input(ask?'Pergunta':'Título','title',200)+'<label>Texto de apoio<textarea maxlength="1800" data-s="body">'+esc(s.body)+'</textarea></label>'
  if(ask)html+=`<label>Tipo de resposta<select data-s="multi"><option value="0">Seleção única</option><option value="1" ${s.multi?'selected':''}>Seleção múltipla</option></select></label><b>Alternativas</b>
- ${s.options.map((o,j)=>`<div class="choice"><input aria-label="Ícone ${j+1}" maxlength="12" data-opt="${j}" data-field="icon" value="${esc(o.icon)}"><input aria-label="Alternativa ${j+1}" maxlength="110" data-opt="${j}" data-field="text" value="${esc(o.text)}"><button aria-label="Remover alternativa" data-act="remove" data-index="${j}">×</button></div>`).join('')}
+ ${s.options.map((o,j)=>`<div class="choice"><input aria-label="Ícone ${j+1}" maxlength="12" data-opt="${j}" data-field="icon" value="${esc(o.icon)}"><input aria-label="Alternativa ${j+1}" maxlength="110" data-opt="${j}" data-field="text" value="${esc(o.text)}"><button aria-label="Remover alternativa" data-act="remove" data-index="${j}">×</button></div><details><summary>Foto e pontuação · ${esc(o.text)}</summary>${upload(false,j)}${o.image?'<button data-act="clearPhoto" data-index="'+j+'">Remover imagem</button>':''}<label>Pontos<input type="number" min="-1000" max="1000" data-opt="${j}" data-field="points" value="${esc(o.points||0)}"></label></details>`).join('')}
  ${btn('＋ Adicionar alternativa','option')}${s.multi?'':'<label><input type="checkbox" data-s="auto" '+(s.auto?'checked':'')+'> Avançar ao responder</label>'}`
  if(!ask||s.multi||!s.auto)html+=input('Texto do botão','cta',70)
  if(s.type==='offer')html+='<p class="muted">Checkout vinculado · Tráfego Descomplicado. Publicar o quiz não habilita vendas.</p>'
  }else if(tab===1)html+=input('Marca','brand',70,true)+input('Ícone de capa','icon',12,true)+'<label>Cor do quiz<input type="color" data-q="color" value="'+esc(q.color)+'"></label>'
- else html+=ask?'<p>Próxima etapa por resposta</p>'+s.options.map((o,j)=>`<label>${esc(o.text)}<select data-opt="${j}" data-field="next"><option value="">Seguir ordem</option>${q.steps.slice(i+1).map(t=>'<option value="'+t.id+'" '+(o.next===t.id?'selected':'')+'>'+esc(t.name)+'</option>').join('')}</select></label>`).join('')+(s.multi?'<small>Vale o primeiro desvio na ordem das alternativas marcadas.</small>':''):'<p>'+(s.type==='offer'?'Encaminha ao checkout.':'Avança para a etapa seguinte.')+'</p>'
+ else html+=ask?`<label>Salvar resposta como<select data-s="variable">${['','negocio','objetivo','desafio','experiencia','orcamento'].map(v=>'<option value="'+v+'" '+(s.variable===v?'selected':'')+'>'+(v?'{{'+v+'}}':'Nenhuma')+'</option>').join('')}</select></label>`+'<p>Próxima etapa por resposta</p>'+s.options.map((o,j)=>`<label>${esc(o.text)}<select data-opt="${j}" data-field="next"><option value="">Seguir ordem</option>${q.steps.slice(i+1).map(t=>'<option value="'+t.id+'" '+(o.next===t.id?'selected':'')+'>'+esc(t.name)+'</option>').join('')}</select></label>`).join('')+(s.multi?'<small>Vale o primeiro desvio na ordem das alternativas marcadas.</small>':''):'<p>'+(s.type==='offer'?'Encaminha ao checkout.':'Avança para a etapa seguinte.')+'</p>'
+ if(tab===1)html+=`<label>Fundo<input type="color" data-q="bg" value="${esc(q.bg||'#07132b')}"></label><label>Fonte<select data-q="font">${['Sistema','Georgia','Arial'].map((v,n)=>'<option value="'+n+'" '+(+q.font===n?'selected':'')+'>'+v+'</option>').join('')}</select></label><label>Cantos arredondados<input type="range" data-q="radius" min="0" max="34" value="${esc(q.radius??12)}"></label>`
  $('#qFields').innerHTML=html
  }
  function render(){stages();fields();show()}
  const editor=$('.edit')
+ editor.onchange=async e=>{
+ const el=e.target,j=el.dataset.upload,file=el.files?.[0]
+ if(j==null||!file||busy)return
+ const target=j===''?blocks(q.steps[i])[bi]:q.steps[i].options[j]
+ const video=target.kind==='video'
+ if(!(video?['video/mp4','video/webm']:['image/png','image/jpeg','image/gif','image/webp']).includes(file.type)||file.size>(video?80:10)*1048576)return note('Confira o formato e o tamanho do arquivo.')
+ busy=true;editor.inert=true;note('Enviando…')
+ try{
+ const r=await fetch('/quiz-media',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':file.type},body:file})
+ const data=await r.json();if(!r.ok||!data.url)throw Error(data.error||'Falha no envio.')
+ target[j===''?'src':'image']=data.url;mark();fields();show()
+ }catch(err){note(err.message)}finally{busy=false;editor.inert=false}
+ }
  editor.oninput=e=>{
  const el=e.target,d=el.dataset,s=q.steps[i]
  if(el.id==='qSlug'){x.slug=slugify(el.value);mark();return}
- if(d.q)q[d.q]=el.value
+ if(el.closest(".canvas"))return
+ if(d.prop)blocks(s)[bi][d.prop]=el.value
+ else if(d.q)q[d.q]=el.value
  else if(d.s)s[d.s]=d.s==='multi'?!!+el.value:el.type==='checkbox'?el.checked:el.value
  else if(d.opt!=null)s.options[d.opt][d.field]=el.value
  else return
@@ -201,14 +404,36 @@ export async function studio(root,token){
  if(a<0||b<0||b>=q.steps.length||a===b)return
  q.steps.splice(b,0,q.steps.splice(a,1)[0]);i=b;mark();render()
  }
- editor.ondragstart=e=>{drag=+(e.target.closest('.step')?.dataset.index??-1)}
+ editor.ondragstart=e=>{dragBlock=+(e.target.closest("[data-bi]")?.dataset.bi??-1);drag=+(e.target.closest('.step')?.dataset.index??-1)}
  editor.ondragover=e=>e.preventDefault()
- editor.ondrop=e=>{e.preventDefault();move(drag,+(e.target.closest('.step')?.dataset.index??-1));drag=-1}
+ editor.ondrop=e=>{e.preventDefault();if(dragBlock>=0){swapBlock(dragBlock,+(e.target.closest("[data-bi]")?.dataset.bi??-1));dragBlock=-1;return}move(drag,+(e.target.closest('.step')?.dataset.index??-1));drag=-1}
  root.onclick=async e=>{
  if(busy||e.target.closest('.viewer'))return
+ const piece=e.target.closest('.qb')
+ if(piece){bi=+piece.dataset.block;tab=3;fields();show();$('#qFields').scrollTop=0;return}
  if(e.target.closest('.screen button'))return preview(root,q)
  const b=e.target.closest('[data-act]');if(!b)return
  const a=b.dataset.act,j=+b.dataset.index,s=q.steps[i]
+ if(a==='A'||a==='B'||a==='endB'){
+ if(a==='endB'){if(!confirm('Excluir a variante B do rascunho?'))return;delete base.alt;mark()}
+ if(a==='B'&&!base.alt){base.alt=structuredClone(base);mark()}
+ q=a==='B'?base.alt:base;bi=i=0;tab=3;$('[data-q=title]').value=q.title;render();return
+ }
+ if(a==='pick'){bi=j;fields();show();$('#qFields h3')?.scrollIntoView({block:'nearest'});return}
+ if(a==='rise'||a==='fall')return swapBlock(bi,bi+(a==='rise'?-1:1))
+ if(a==='erase'||a==='insert'||a==='cloneBlock'){
+ const list=blocks(s)
+ if(a==='erase'){list.splice(bi,1);bi=Math.max(0,bi-1)}
+ else{
+ if(list.length>=32)return note('Limite de 32 blocos.')
+ const kind=$('#kind').value
+ const data=a==='cloneBlock'?structuredClone(list[bi]):{kind,text:({lead:'Receba orientações',load:'Preparando seu resultado…',chart:'Sua pontuação',price:'R$ 97,00',score:'Seu plano avançado',image:'',logo:''})[kind]??kinds[kind],limit:10,low:'Seu plano inicial'}
+ bi=a==='cloneBlock'?bi+1:list.findIndex(t=>t.kind==='action')
+ list.splice(bi,0,data)
+ }
+ mark();fields();show();return
+ }
+ if(a==='clearPhoto'){delete s.options[j].image;mark();fields();show();return}
  if(a==='exit'){if(!dirty||confirm('Descartar alterações não salvas?'))home();return}
  if(a==='preview')return preview(root,q)
  if(a==='save'||a==='publish'){
@@ -216,13 +441,13 @@ export async function studio(root,token){
  if(a==='publish'&&!confirm('Disponibilizar esta versão no link público?'))return
  busy=true;editor.inert=true;note('Salvando…')
  try{
- const saved=await api({id:x.id,rev:x.rev,slug:x.slug,draft:q,op:a});Object.assign(x,saved);dirty=false;stages();note(a==='publish'?'Publicado ✓':'Salvo ✓')
+ const saved=await api({id:x.id,rev:x.rev,slug:x.slug,draft:base,op:a});Object.assign(x,saved);if(saved.edition)base.edition=saved.edition;dirty=false;stages();note(a==='publish'?'Publicado ✓':'Salvo ✓')
  }catch(err){note(err.message)}finally{busy=false;editor.inert=false}
  return
  }
  if(a==='mobile'||a==='desktop'){wide=a==='desktop';show();return}
- if(a==='select'){i=j;tab=0;render();return}
- if(a.startsWith('tab')){tab=+a.slice(-1);fields();return}
+ if(a==='select'){i=j;bi=0;tab=3;render();return}
+ if(a.startsWith('tab')){tab=+a.slice(-1);fields();show();return}
  if(a==='up'||a==='down')return move(i,i+(a==='up'?-1:1))
  if(a==='option'){if(s.options.length>=12)return note('Limite de 12 alternativas.');s.options.push({icon:'',text:'',next:''})}
  if(a==='remove')s.options.splice(j,1)
@@ -234,7 +459,7 @@ export async function studio(root,token){
  if(q.steps.length>=40)return note('Limite de 40 etapas.')
  const t=a==='duplicate'?{...structuredClone(s),id:uid()}:step($('#qType').value)
  if(t.type==='question'&&!t.options.length)t.options=[{icon:'',text:'Sim',next:''},{icon:'',text:'Não',next:''}]
- i+=s.type==='offer'&&t.type!=='offer'?0:1;q.steps.splice(i,0,t);tab=0
+ i+=s.type==='offer'&&t.type!=='offer'?0:1;q.steps.splice(i,0,t);tab=3
  }
  mark();render()
  }
