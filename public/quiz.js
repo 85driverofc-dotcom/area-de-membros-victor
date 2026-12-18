@@ -255,6 +255,20 @@ const css=`
 @media(max-width:1150px){.qz .qmetrics{grid-template-columns:repeat(3,1fr)}.qz .rows .qinfo{display:block}.qz .rows .qnums{margin:0;justify-content:start}.qz .rows .qthumb{width:25%}}
 @media(max-width:720px){.qz .qmetrics{grid-template-columns:repeat(2,1fr)}.qz .rows .qthumb{display:none}.qz .qnav button{padding:9px 6px;font-size:13px}.qz .qbar input{max-width:100%}.qz .qtiles{grid-template-columns:1fr}}
 
+#quizPrivacy{text-align:center;min-height:44px;padding-bottom:env(safe-area-inset-bottom)}
+@media(max-width:720px){
+ #quizRoot .screen{border:0;box-shadow:none;border-radius:0;margin:0;max-width:none;width:100%;min-height:calc(100vh - 44px);min-height:calc(100dvh - 44px - env(safe-area-inset-bottom));padding:max(22px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) 16px max(20px,env(safe-area-inset-left));gap:clamp(12px,2.3svh,22px);justify-content:flex-start;background:transparent}
+ #quizRoot .screen>*{flex-shrink:0}
+ #quizRoot .screen>progress{margin:0;height:5px}
+ #quizRoot .screen>i{font:650 12px/1.5 system-ui;letter-spacing:1.4px;color:var(--sub);margin-bottom:auto}
+ #quizRoot .screen h1{font-size:clamp(25px,7.5vw,34px);line-height:1.14;text-wrap:balance;margin:8px 0 0}
+ #quizRoot .screen p{font-size:clamp(16px,4.4vw,19px);line-height:1.52;text-wrap:pretty;margin:0}
+ #quizRoot .screen .qb:has(>[data-next],>[data-answer]){margin-top:auto;padding-top:10px}
+ #quizRoot .screen [data-answer],#quizRoot .screen .cta{min-height:56px;font-size:17px;touch-action:manipulation}
+ #quizRoot .screen .cta{font-weight:700;text-shadow:none;text-align:center}
+ #quizRoot .screen>small:empty{display:none}
+ #quizRoot .screen input{font-size:16px}
+}
 `
 const style=document.createElement('style');style.textContent=css;document.head.append(style)
 function step(type,name=names[type],title='',options=[],body=''){
@@ -351,7 +365,7 @@ function markup(q,index,chosen=[],back=false,values={nome:'Visitante',pontos:0},
  return out?'<div class="qb" data-block="'+i+'" style="text-align:'+(['left','right'].includes(b.align)?b.align:'center')+'">'+out+'</div>':''
  }).join('')
  const done=typeof back==="number"?back:index
- return `<progress aria-label="Progresso" value="${done+1}" max="${done+remaining(q.steps,index)}"></progress><i>${esc(q.brand)}</i>${content}${back?'<button class="back" data-back>‹ Voltar</button>':''}<small role="status" aria-live="polite"></small>`
+ return `<progress aria-label="Progresso" value="${done+1}" max="${done+remaining(q.steps,index)}"></progress><i>${esc(q.brand)}</i>${content}<small role="status" aria-live="polite"></small>`
 }
 function player(root,quiz,live){
  let dispose=()=>{};root.cleanup=()=>dispose()
@@ -360,7 +374,7 @@ function player(root,quiz,live){
  if(live)try{store=JSON.parse(sessionStorage.getItem(key)||'{}')||{}}catch{}
  const variant=live&&quiz.alt&&(store.variant?store.variant==='B':Math.random()<.5)?'B':'A',q=variant==='B'?quiz.alt:quiz
  const visit=store.visit||uid(),query=live&&window.vtFunnel?.origin()||new URLSearchParams(location.search)
- const track=event=>{if(live)try{window.vtFunnel?.emit(event,visit+event)}catch{}}
+ const track=event=>{if(live)tracking.then(()=>window.vtFunnel?.emit(event,visit+event)).catch(()=>{})}
  const campaign=query.get('campaign_id')||query.get('utm_campaign')
  if(q.steps[store.index]&&Array.isArray(store.history)){index=store.index;history=store.history;captured=!!store.captured}
  function persist(){if(live)try{sessionStorage.setItem(key,JSON.stringify({index,history,variant,visit,captured}))}catch{}}
@@ -393,7 +407,7 @@ function player(root,quiz,live){
  root.onclick=async e=>{
  const b=e.target.closest('button');if(!b||busy||b.closest('[data-vsl]'))return
  const s=q.steps[index],msg=root.querySelector('[role=status]')
- if(b.hasAttribute('data-back')){({index,chosen}=history.pop());enter();return}
+
  if(b.hasAttribute('data-answer')){
  const n=+b.dataset.answer
  chosen=s.multi?(chosen.includes(n)?chosen.filter(x=>x!==n):[...chosen,n]):[n]
@@ -428,10 +442,21 @@ function player(root,quiz,live){
  }
 }
 const publicRoot=document.getElementById('quizRoot')
+let tracking
 if(publicRoot){
  publicRoot.className='qz';publicRoot.innerHTML='<div class="screen">Carregando…</div>'
  const api='/api/quiz/'+location.pathname.split('/').filter(Boolean).at(-1)
- fetch(api).then(r=>r.json()).then(async({quiz,id})=>{document.title=quiz.title;try{await import('/vt-track.js');window.vtFunnel?.start()}catch{}player(publicRoot.firstChild,quiz,{id,api})}).catch(()=>publicRoot.firstChild.textContent='Quiz indisponível no momento.')
+ const data=fetch(api).then(r=>r.json())
+ tracking=import('/vt-track.js').catch(()=>null)
+ data.then(({quiz,id})=>{
+ if(!quiz)throw Error()
+ document.title=quiz.title
+ document.body.style.background=quiz.bg||'#07132b'
+ tracking=tracking.then(()=>window.vtFunnel?.start()).catch(()=>{})
+ player(publicRoot.firstChild,quiz,{id,api})
+ document.body.style.background=publicRoot.firstChild.style.getPropertyValue('--bgq')
+ document.body.style.color=publicRoot.firstChild.style.getPropertyValue('--sub')
+ }).catch(()=>publicRoot.firstChild.textContent='Quiz indisponível no momento.')
 }
 const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 const slugify=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,54).replace(/^-|-$/g,'')
