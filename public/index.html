@@ -275,7 +275,7 @@ html[data-va=light] .maFunnel output,html[data-va=light] .maFunnel footer{color:
 @media(min-width:761px){.mobile-nav{display:none!important}}
 </style></head><body>
 <section id="auth" class="auth"><form id="login" class="login"><div class="brand">VICTOR<span>.</span> ADMIN</div><div><h1>Acesso administrativo</h1><p class="muted">Entre para gerenciar seu negócio digital.</p></div><label>E-mail<input type="email" name="email" autocomplete="username" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar</button><button type="button" hidden data-install>Instalar Victor Admin</button><p id="loginMessage" class="error" role="alert"></p></form></section>
-<div class="shell" id="shell" hidden><button class="overlay" id="overlay" aria-label="Fechar menu"></button><aside id="sidebar"><div class="brandline"><div class="brandmark">V</div><div class="brandname">VICTOR<small>ADMIN</small></div><button class="collapse" id="collapse" aria-label="Recolher menu" title="Recolher menu">‹</button><button class="drawer-close" id="drawerClose" aria-label="Fechar menu" type="button">×</button></div><nav class="nav" id="nav"></nav><div class="navfoot"><button type="button" hidden data-install title="Instalar Victor Admin" aria-label="Instalar Victor Admin">↓ <span class="logoutlabel">Instalar aplicativo</span></button><small id="account"></small><button id="logout" aria-label="Sair da conta" title="Sair da conta">↪ <span class="logoutlabel">Sair da conta</span></button></div></aside><main><div class="topbar"><div class="headcontrols" style="width:auto"><button class="mobile" id="menu" aria-label="Abrir menu" aria-expanded="false">☰</button><span class="mobile-brand"><span class="brandmark" aria-hidden="true">V</span>Victor Admin</span><span class="crumb">Painel administrativo <span style="margin:0 6px">/</span> <span id="crumbPage">Dashboard</span></span></div><div class="profile"><div class="avatar">V</div><div class="profiletext"><strong>Victor</strong><small>Administrador</small></div></div></div><div class="mobile-connection" id="mobileConnection" role="status" hidden>Sem conexão. Os dados podem estar desatualizados.</div><div class="head"><div><h1 id="heading">Dashboard</h1><p class="subtitle" id="subtitle"></p></div><div class="headcontrols" id="headActions"></div></div><p id="message" role="status" hidden></p><section id="content" class="stack"></section></main><nav class="mobile-nav" id="mobileNav" aria-label="Navegação principal"></nav></div>
+<div class="shell" id="shell" hidden><button class="overlay" id="overlay" aria-label="Fechar menu"></button><aside id="sidebar"><div class="brandline"><div class="brandmark">V</div><div class="brandname">VICTOR<small>ADMIN</small></div><button class="collapse" id="collapse" aria-label="Recolher menu" title="Recolher menu">‹</button><button class="drawer-close" id="drawerClose" aria-label="Fechar menu" type="button">×</button></div><nav class="nav" id="nav"></nav><div class="navfoot"><button type="button" hidden data-install title="Instalar Victor Admin" aria-label="Instalar Victor Admin">↓ <span class="logoutlabel">Instalar aplicativo</span></button><small id="account"></small><button id="logout" aria-label="Sair da conta" title="Sair da conta">↪ <span class="logoutlabel">Sair da conta</span></button></div></aside><main><div class="topbar"><div class="headcontrols" style="width:auto"><button class="mobile" id="menu" aria-label="Abrir menu" aria-expanded="false">☰</button><span class="mobile-brand"><span class="brandmark" aria-hidden="true">V</span>Victor Admin</span><span class="crumb">Painel administrativo <span style="margin:0 6px">/</span> <span id="crumbPage">Dashboard</span></span></div><div class="profile"><button id="salePushBell" type="button" title="Notificações" aria-label="Notificações de vendas" style="min-width:38px;height:40px;padding:8px;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button><div class="avatar">V</div><div class="profiletext"><strong>Victor</strong><small>Administrador</small></div></div></div><div class="mobile-connection" id="mobileConnection" role="status" hidden>Sem conexão. Os dados podem estar desatualizados.</div><div class="head"><div><h1 id="heading">Dashboard</h1><p class="subtitle" id="subtitle"></p></div><div class="headcontrols" id="headActions"></div></div><p id="message" role="status" hidden></p><section id="content" class="stack"></section></main><nav class="mobile-nav" id="mobileNav" aria-label="Navegação principal"></nav></div>
 <dialog class="install-guide" id="installGuide" aria-labelledby="installTitle"><h2 id="installTitle">Instalar Victor Admin</h2><p id="installIntro" class="muted"></p><ol id="installSteps"></ol><button type="button" id="closeInstallGuide" class="primary">Entendi</button></dialog>
 <dialog id="editor"><form id="editForm"><h2 id="editorTitle"></h2><div id="fields" class="formgrid"></div><div class="actions"><button type="button" id="cancel">Cancelar</button><button type="submit" class="primary">Salvar</button></div><p id="editMessage" class="error" role="alert"></p></form></dialog>
 <dialog id="contentEditor"><form id="contentForm"><h2 id="contentTitle"></h2><div id="contentFields" class="formgrid"></div><div class="actions"><button type="button" id="contentCancel">Cancelar</button><button type="submit" class="primary">Salvar</button></div><p class="error" id="contentError" role="alert"></p></form></dialog>
@@ -309,6 +309,7 @@ html[data-va=light] .maFunnel output,html[data-va=light] .maFunnel footer{color:
 #stHint{flex-basis:100%}#checkoutFields{padding:13px;grid-template-columns:minmax(0,1fr)}
 #stStage{margin:6px}.stBar h2{font-size:16px}
 }
+@media(max-width:380px){.topbar .profile .avatar{display:none}.topbar .profile{gap:4px}}
 </style>
 <dialog id="checkoutEditor" class="checkouteditor"><form id="checkoutForm">
 <div class="stBar"><h2 id="checkoutEditorTitle"></h2><button type="button" id="stSwitch">Prévia</button><button type="button" id="checkoutCancel">Cancelar</button></div>
@@ -328,7 +329,7 @@ async function api(path,opts={}){let r=await fetch(URLBASE+path,{...opts,headers
 async function read(table){let result=[];for(let offset=0;;offset+=500){let rows=await api('/rest/v1/'+table+'?select=*&order=id&limit=500&offset='+offset);result.push(...rows);if(rows.length<500)return result;}}
 function logout(){stopDashboardFunnel();generation++;token=null;data={};selectedProduct=null;productSearch='';productFilter='all';closeMenu();$('account').textContent='';$('shell').hidden=true;$('auth').hidden=false;$('login').reset();$('content').replaceChildren();if($('editor').open)$('editor').close();if($('contentEditor').open)$('contentEditor').close();if($('coursePreview').open)$('coursePreview').close();courseId=null;lessonId=null;mediaState=null;studentId=null;studentSearch='';studentFilter='all';if($('studentEditor').open)$('studentEditor').close();if($('checkoutEditor').open)$('checkoutEditor').close();if($('checkoutPreview').open)$('checkoutPreview').close();checkoutSearch='';}
 $('login').addEventListener('submit',async e=>{e.preventDefault();let f=new FormData(e.target),b=e.target.querySelector('button');b.disabled=true;$('loginMessage').textContent='';try{let s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:f.get('email'),password:f.get('password')})});token=s.access_token;let role=await api('/rest/v1/admin_users?select=user_id&limit=1');if(!role.length)throw Error('Esta conta não possui permissão administrativa.');$('account').textContent=s.user.email;$('auth').hidden=true;$('shell').hidden=false;page='Dashboard';await refresh()}catch(err){logout();$('loginMessage').textContent=err.message}finally{b.disabled=false}});
-$('logout').onclick=async()=>{try{await fetch('/api/content/preview-clear',{method:'POST'})}catch{}try{await api('/auth/v1/logout',{method:'POST'})}catch{}logout()};function closeMenu(){$('sidebar').classList.remove('open');$('overlay').classList.remove('show');$('menu').setAttribute('aria-expanded','false');$('mobileMore')?.setAttribute('aria-expanded','false')}
+$('logout').onclick=async()=>{try{await disableSalePush()}catch{}try{await fetch('/api/content/preview-clear',{method:'POST'})}catch{}try{await api('/auth/v1/logout',{method:'POST'})}catch{}logout()};function closeMenu(){$('sidebar').classList.remove('open');$('overlay').classList.remove('show');$('menu').setAttribute('aria-expanded','false');$('mobileMore')?.setAttribute('aria-expanded','false')}
 function toggleMenu(){let open=$('sidebar').classList.toggle('open');$('overlay').classList.toggle('show',open);$('menu').setAttribute('aria-expanded',String(open));$('mobileMore')?.setAttribute('aria-expanded',String(open))}
 $('menu').onclick=toggleMenu;$('drawerClose').onclick=closeMenu;$('overlay').onclick=closeMenu;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});function pinMenu(pinned){
  $('shell').classList.toggle('pinned',pinned);
@@ -711,6 +712,73 @@ function renderMetaAds(c){
  if(paused)paint();else load()
 }
 
+// Device-local opt-in. Never request notification permission except from the enable button.
+$('salePushBell').onclick=()=>go('Configurações');
+function supportsSalePush(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window}
+async function pushRegistration(){
+ const current=await navigator.serviceWorker.getRegistration('/');
+ if(current?.active)return current;
+ return Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Atualize o aplicativo e tente novamente.')),8000))]);
+}
+async function pushRequest(action,body={}){
+ const session=token;if(!session)throw Error('Entre no painel novamente.');
+ const r=await fetch('/api/admin-push',{method:action==='key'?'GET':'POST',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},...(action==='key'?{}:{body:JSON.stringify({action,...body})}),signal:AbortSignal.timeout(15000)});
+ const result=await r.json();if(!r.ok){const error=Error(result.error||'Não foi possível concluir.');error.status=r.status;throw error}
+ if(token!==session)throw Error('Sessão alterada.');return result;
+}
+async function disableSalePush(){
+ if(!supportsSalePush())return;
+ const reg=await navigator.serviceWorker.getRegistration('/'),sub=await reg?.pushManager.getSubscription();
+ if(!sub)return;
+ // Remove server registration and local subscription; unsubscribe even if server is offline.
+ let failure;try{await pushRequest('disable',{endpoint:sub.endpoint})}catch(e){failure=e}
+ await sub.unsubscribe();if(failure)throw failure;
+}
+async function renderPushSettings(c){
+ c.innerHTML='<section class="card" style="max-width:620px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h2>Notificações de vendas</h2><p class="subtitle">Receba um aviso no celular quando uma venda for aprovada.</p></div><span class="pill" id="pushStatus">Verificando…</span></div><div style="border:1px solid var(--border);border-radius:14px;padding:16px;margin:18px 0;background:var(--bg)"><small class="subtitle">Exemplo de notificação</small><div style="font-size:16px;font-weight:700;margin:8px 0 4px">Venda aprovada</div><div>Valor líquido: R$ 93,50</div></div><p class="subtitle">O valor líquido corresponde ao valor da venda menos as taxas do Asaas. Os avisos podem chegar com o aplicativo fechado.</p><div id="pushActions" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px"><button type="button" class="primary" id="pushEnable" disabled>Ativar notificações</button><button type="button" id="pushTest" disabled>Enviar teste</button><button type="button" id="pushDisable" disabled>Desativar</button></div><p id="pushMessage" class="subtitle" role="status" aria-live="polite" style="margin-top:12px"></p></section>';
+ const status=$('pushStatus'),msg=$('pushMessage'),enable=$('pushEnable'),test=$('pushTest'),disable=$('pushDisable');
+ const alive=()=>status.isConnected;
+ let localSubscription=false,preparedReg=null,preparedKey=null;
+ const set=(active,description)=>{if(!alive())return;status.textContent=description||(active?'Ativas neste dispositivo':'Desativadas');status.classList.toggle('active',active);enable.disabled=active||!supportsSalePush()||Notification.permission==='denied';test.disabled=!active;disable.disabled=!active&&!localSubscription};
+ const busy=()=>{enable.disabled=test.disabled=disable.disabled=true};
+ const report=text=>{if(alive())msg.textContent=text};
+ if(!supportsSalePush()){
+  status.textContent='Indisponíveis';report('No iPhone, abra o Victor Admin pelo ícone da Tela de Início. Se necessário, instale pelo Safari.');return;
+ }
+ if(Notification.permission==='denied'){set(false,'Bloqueadas');report('Permita notificações do Victor Admin nos ajustes do seu dispositivo e reabra o aplicativo.');return}
+ let active=false;
+ async function inspect(){
+  const reg=preparedReg=await pushRegistration();
+  const sub=await reg.pushManager.getSubscription();localSubscription=!!sub;
+  active=!!(sub&&Notification.permission==='granted'&&(await pushRequest('status',{endpoint:sub.endpoint})).enabled);
+  if(!active)preparedKey=(await pushRequest('key')).publicKey;
+  set(active);
+ }
+ enable.onclick=async()=>{
+  busy();report('');
+  try{
+   // Permission must be requested directly in the user gesture, especially on iOS.
+   const permission=await Notification.requestPermission();
+   if(permission!=='granted'){set(false,permission==='denied'?'Bloqueadas':'Desativadas');report('É necessário permitir as notificações no dispositivo.');return}
+   const reg=preparedReg||await pushRegistration(),key=preparedKey||(await pushRequest('key')).publicKey;
+   const raw=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(key.length/4)*4,'=')),x=>x.charCodeAt(0));
+   let sub=await reg.pushManager.getSubscription();
+   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});
+   localSubscription=true;
+   const payload=sub.toJSON();
+   await pushRequest('enable',{endpoint:sub.endpoint,keys:payload.keys});
+   active=true;set(true);report('Notificações ativadas. Envie um teste para confirmar.');
+  }catch(e){set(active);report(e.message||'Não foi possível ativar.')}
+ };
+ test.onclick=async()=>{
+  busy();report('Enviando notificação de teste…');
+  try{const reg=await pushRegistration(),sub=await reg.pushManager.getSubscription();if(!sub)throw Error('Ative as notificações novamente.');await pushRequest('test',{endpoint:sub.endpoint});report('Teste enviado. Confira a central de notificações do celular.')}
+  catch(e){report(e.message)}
+  finally{try{await inspect()}catch{set(false)}}
+ };
+ disable.onclick=async()=>{busy();try{await disableSalePush();active=false;localSubscription=false;set(false);report('Notificações desativadas neste dispositivo.')}catch(e){active=false;set(false);report(e.message)}};
+ try{await inspect()}catch(e){set(false);report(e.message||'Atualize o aplicativo para ativar.')}
+}
 function render(){if(!data.products)return;$('headActions').innerHTML='';let c=$('content'),paid=data.orders.filter(o=>o.status==='paid'&&included(o.paid_at)),gross=sum(paid,'amount_cents'),fees=sum(paid,'fee_cents'),expenses=data.expenses.filter(e=>included(e.expense_date)),cost=sum(expenses,'amount_cents'),ads=sum(expenses.filter(e=>e.category==='anuncios'),'amount_cents'),net=gross-fees-cost;
 if(page==='Dashboard'||page==='Financeiro')filterControl();
 if(page==='Dashboard'){renderDashboard(c,{paid,gross,fees,expenses,cost,ads,net});return}
@@ -726,6 +794,7 @@ if(page==='Quizzes'){
 }
 if(page==='Meta Ads'){renderMetaAds(c);return}
 if(page==='Integrações'){renderIntegrations(c);return}
+if(page==='Configurações'){renderPushSettings(c);return}
 let desc={'Checkouts':'Criação de checkout, ofertas e pagamentos será implementada na próxima etapa.','Área de membros':'Gerenciamento de módulos, aulas e armazenamento privado ainda não integrado.','Automações':'Envio de e-mails e recuperação de vendas ainda não ativados.','Integrações':'Asaas, UTMify, Meta Ads e Cloudflare R2 aguardam configuração.','Configurações':'Configuração de marca e administração de contas será disponibilizada posteriormente.'};c.innerHTML='<div class="card"><span class="pill">Em desenvolvimento</span><div class="empty">'+esc(desc[page])+'</div></div>'}
 
 function trend(v,prev){if(prev===null)return 'Todo o período';if(prev<=0)return prev===0&&v===0?'Sem movimento anterior':'Sem base comparável';let p=(v-prev)/prev*100;return '<span class="'+(p>0?'positive':p<0?'negative':'')+'">'+(p>0?'↑ ':p<0?'↓ ':'')+Math.abs(p).toFixed(1).replace('.',',')+'%</span> vs. período anterior'}
