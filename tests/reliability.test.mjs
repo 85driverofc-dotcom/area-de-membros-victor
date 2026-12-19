@@ -23,7 +23,7 @@ test('Versão leve preferida em rede lenta, original em rede rápida',()=>{
  assert.equal(url(1),'/q.mp4?quality=mobile')
  assert.equal(url(15),'/q.mp4')
 })
-test('Nova oferta exige publicação manual e aula liberada',async t=>{
+test('Nova oferta exige publicação manual mesmo sem aula',async t=>{
  const origin='https://checkout.victordotrafego.com.br'
  const c={id:crypto.randomUUID(),product_id:crypto.randomUUID(),offer_id:crypto.randomUUID(),allow_pix:true,slug:'teste',status:'ready',sales_enabled:false}
  const env={SUPABASE_SERVER_KEY:'sb_secret_dummy',ASAAS_API_KEY:'dummy',ASAAS_WEBHOOK_TOKEN:'x'.repeat(36),RESEND_API_KEY:'re_dummy',COURSE_MEDIA:{}}
@@ -35,8 +35,6 @@ test('Nova oferta exige publicação manual e aula liberada',async t=>{
  const call=()=>app.fetch(new Request(origin+'/api/checkout/config?slug=teste'),env,{})
  assert.equal((await call()).status,404)
  c.sales_enabled=true
- assert.equal((await call()).status,404)
- available=true
  assert.equal((await (await call()).json()).amountCents,4950)
 })
 test('Falha temporária preserva ID e horário do evento e limpa a fila ao confirmar',async()=>{

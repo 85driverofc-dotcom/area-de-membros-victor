@@ -77,11 +77,11 @@ test('CSP corresponde ao script servido',()=>{
  const digest=createHash('sha256').update(page.split('<script>')[1].split('</script>')[0]).digest('base64');
  assert.ok(source.includes("script-src 'sha256-"+digest+"'"));
 });
-test('Oferta fechada, aula vazia e chave desabilitada',async t=>{
+test('Aula opcional com venda aberta e bloqueios comerciais preservados',async t=>{
  const {state,call}=setup(t),op='checkout/config?slug='+offer.slug;
  assert.equal((await call(op)).maxInstallments,12);
  state.sale=false;assert.equal((await call(op)).code,404);
- state.sale=true;state.content=false;assert.equal((await call(op)).code,404);
+ state.sale=true;state.content=false;assert.equal((await call(op)).code,200);
  state.content=true;assert.equal((await call(op,null,{},{...env,CHECKOUT_PUBLIC_ENABLED:'false'})).code,404);
  assert.equal((await call(op,null,{},{...env,CHECKOUT_DIRECT_CARD_ENABLED:'false'})).allowCard,false);
 });

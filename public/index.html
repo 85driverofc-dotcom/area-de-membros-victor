@@ -748,15 +748,9 @@ function checkoutOffer(x){return x.offer_id?data.offers.find(o=>o.id===x.offer_i
 function checkoutPrice(x){let p=checkoutProduct(x),o=checkoutOffer(x);return o?.price_cents??p?.price_cents??0}
 const internalProduct=id=>['e1a00000-0000-4000-8000-000000000001','e1a00000-0000-4000-8000-000000000011'].includes(id);
 let checkoutServer=null;
-function hasStoreLesson(id){
- const active=new Set(data.modules.filter(m=>m.product_id===id&&m.published).map(m=>m.id));
- return data.lessons.some(l=>active.has(l.module_id)&&l.published&&!l.release_days&&
-   (l.body?.trim()||l.video_key?.trim()||data.materials.some(t=>t.lesson_id===l.id&&t.object_key?.trim())));
-}
 function storeIssue(x){
  if(internalProduct(x.product_id))return 'Uso interno';
  if(!checkoutProduct(x)?.active||(x.offer_id&&!checkoutOffer(x)?.active))return 'Ative o produto e a oferta.';
- if(!hasStoreLesson(x.product_id))return 'Publique uma aula com conteúdo disponível no primeiro dia.';
  if(x.status!=='ready')return 'Conclua a configuração em Editar.';
  if(!checkoutServer)return 'Verificando o servidor…';
  if(!Number.isSafeInteger(checkoutPrice(x))||checkoutPrice(x)<1000||checkoutPrice(x)>10000000)return 'Confira o preço da oferta (R$ 10 a R$ 100.000).';
@@ -768,7 +762,7 @@ const storeUrl=x=>'https://checkout.victordotrafego.com.br/checkout/'+encodeURIC
 function saleTools(x){
  if(internalProduct(x.product_id))return '';
  const issue=storeIssue(x),live=x.sales_enabled&&!issue;
- const checks=[['Produto e oferta ativos',checkoutProduct(x)?.active&&(!x.offer_id||checkoutOffer(x)?.active)],['Aula disponível no primeiro dia',hasStoreLesson(x.product_id)],['Checkout configurado',x.status==='ready'&&(x.allow_pix||x.allow_card)],['Pagamentos configurados',checkoutServer?.enabled&&(!x.allow_card||checkoutServer.card)]];
+ const checks=[['Produto e oferta ativos',checkoutProduct(x)?.active&&(!x.offer_id||checkoutOffer(x)?.active)],['Checkout configurado',x.status==='ready'&&(x.allow_pix||x.allow_card)],['Pagamentos configurados',checkoutServer?.enabled&&(!x.allow_card||checkoutServer.card)]];
  return '<details><summary>'+esc(issue||'Conferir requisitos')+'</summary>'+checks.map(([name,ok])=>'<div>'+(ok?'✓ ':'Pendente · ')+name+'</div>').join('')+'</details>'+
   (live?'<a href="'+esc(storeUrl(x))+'" target="_blank" rel="noopener" style="color:inherit;overflow-wrap:anywhere">'+esc(storeUrl(x))+'</a>':'')+
   '<div class="actions">'+(live?'<button class="primary" data-copy-sale="'+x.id+'">Copiar link</button>':'')+
