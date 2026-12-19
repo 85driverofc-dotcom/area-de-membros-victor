@@ -115,6 +115,9 @@
  if(b.hasAttribute("data-close")){preferences(false);box.querySelector('button').focus();return}
  const choice=b.dataset.choice
  if(!choice)return preferences(true)
+ choose(choice)
+ }
+ function choose(choice){
  put('vt_ads',choice)
  if(choice==='yes')activate()
  else{
@@ -122,7 +125,28 @@
  if(get('vt_vid'))post({name:'revoke'})
  for(const k of ['vt_checkout','vt_vid','vt_source','_fbp','_fbc'])put(k,'',0)
  }
- preferences(false)
+ if(!checkout)preferences(false)
+ }
+ function checkoutConsent(){
+ const bar=document.getElementById('buyBar'),form=document.getElementById('form'),payment=document.getElementById('payment')
+ if(!bar||!form)return
+ const panel=document.createElement('div')
+ panel.style.cssText='font:13px/1.45 system-ui;color:#46576e;margin:10px 0'
+ panel.innerHTML='<label class="check"><input type="checkbox" autocomplete="off" style="width:17px;height:17px;flex:none"><span style="font:13px/1.45 system-ui;color:#46576e">Autorizo compartilhar dados da visita e da compra com a Meta para medir e melhorar os anúncios (opcional).</span></label><details style="margin-left:27px"><summary style="cursor:pointer;text-decoration:underline;padding:4px 0">Saiba mais</summary>Usamos cookies por 30 dias para lembrar sua escolha e a origem da visita. Se autorizar, enviamos à Meta identificadores, IP, dados do navegador, etapas e valor pago. Você pode comprar sem aceitar e desmarcar esta opção para interromper novos envios.</details>'
+ const input=panel.querySelector('input')
+ const sync=()=>{input.checked=get('vt_ads')==='yes'}
+ input.onchange=()=>{choose(input.checked?'yes':'no');sync()}
+ const place=()=>{
+ sync()
+ if(form.hidden&&payment){
+ if(input.checked)payment.append(panel)
+ else panel.remove()
+ }else bar.before(panel)
+ }
+ place()
+ new MutationObserver(place).observe(form,{attributes:true,attributeFilter:['hidden']})
+ window.addEventListener('pageshow',sync)
+ activate()
  }
  function start(){
  if(visited)return
@@ -139,6 +163,7 @@
  arrival(true)
  }
  }
+ if(checkout)return checkoutConsent()
  if(footer&&get('vt_ads')!=='yes')return
  ;(footer||document.body).append(box);preferences(!footer&&!get('vt_ads'));activate()
  }
