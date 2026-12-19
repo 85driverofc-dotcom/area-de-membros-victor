@@ -138,6 +138,21 @@
 .maFunnel output{display:block;color:#bad3ee;font-size:13px;min-height:2em;margin-bottom:6px}
 .maFunnel footer{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;color:#98b1cd;font-size:12px;border-top:1px solid #263b55;padding-top:12px}
 .maFunnel footer strong{color:#72e5c5}
+#dashboardFunnel{min-width:0}
+.dash-funnel-source{display:block;font-size:11px;margin-top:8px;color:var(--muted)}
+.dash-funnel-status p{margin:14px 0;color:var(--muted);font-size:13px}
+.dash-funnel-status button,.maFunnel [data-open-meta]{min-height:38px}
+html[data-va=light] .maFunnel header span{color:var(--text);border-color:var(--border)}
+html[data-va=light] .maFunnel output,html[data-va=light] .maFunnel footer{color:var(--muted)}
+@media(max-width:760px){
+ #dashboardFunnel .maFlow{margin:14px 0 8px}
+ #dashboardFunnel .maFlow svg{height:clamp(100px,35cqw,165px)}
+ #dashboardFunnel .maSteps button{min-height:44px;overflow-wrap:anywhere}
+ #dashboardFunnel .maSteps strong{font-size:clamp(11px,4cqw,20px)}
+ #dashboardFunnel .maCurve b{font-size:clamp(9px,2.65cqw,12px);padding:4px 2px}
+ #dashboardFunnel .maFunnel footer{font-size:11px;gap:6px}
+}
+
 @media(prefers-reduced-motion:no-preference){.maCurve{animation:maReveal .55s ease-out both}}
 @keyframes maReveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @container(max-width:650px){
@@ -311,7 +326,7 @@ const pages=['Dashboard','Vendas','Produtos','Checkouts','Área de membros','Alu
 const paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 7h18l-2 13H5z M8 7V5a4 4 0 0 1 8 0v2','M3 7l9-4 9 4v11l-9 4-9-4z M3 7l9 4 9-4 M12 11v11','M3 5h18v14H3z M3 10h18','M2 8l10-5 10 5-10 5z M6 10v7l6 4 6-4v-7','M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-3a8 8 0 0 1 16 0v3','M3 6h18v14H3z M16 11h5v4h-5z','M4 4h6v6H4z M14 14h6v6h-6z M10 7h7v7 M7 10v7h7','M9 3v5 M15 3v5 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4','M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8'];
 async function api(path,opts={}){let r=await fetch(URLBASE+path,{...opts,headers:{apikey:KEY,Authorization:'Bearer '+(token||KEY),'Content-Type':'application/json',...(opts.headers||{})}});let body=await r.text();if(!r.ok)throw Error(r.status===401?'Sessão expirada ou credenciais inválidas.':r.status===403?'Acesso não autorizado.':'Não foi possível concluir a operação ('+r.status+').');return body?JSON.parse(body):null}
 async function read(table){let result=[];for(let offset=0;;offset+=500){let rows=await api('/rest/v1/'+table+'?select=*&order=id&limit=500&offset='+offset);result.push(...rows);if(rows.length<500)return result;}}
-function logout(){generation++;token=null;data={};selectedProduct=null;productSearch='';productFilter='all';closeMenu();$('account').textContent='';$('shell').hidden=true;$('auth').hidden=false;$('login').reset();$('content').replaceChildren();if($('editor').open)$('editor').close();if($('contentEditor').open)$('contentEditor').close();if($('coursePreview').open)$('coursePreview').close();courseId=null;lessonId=null;mediaState=null;studentId=null;studentSearch='';studentFilter='all';if($('studentEditor').open)$('studentEditor').close();if($('checkoutEditor').open)$('checkoutEditor').close();if($('checkoutPreview').open)$('checkoutPreview').close();checkoutSearch='';}
+function logout(){stopDashboardFunnel();generation++;token=null;data={};selectedProduct=null;productSearch='';productFilter='all';closeMenu();$('account').textContent='';$('shell').hidden=true;$('auth').hidden=false;$('login').reset();$('content').replaceChildren();if($('editor').open)$('editor').close();if($('contentEditor').open)$('contentEditor').close();if($('coursePreview').open)$('coursePreview').close();courseId=null;lessonId=null;mediaState=null;studentId=null;studentSearch='';studentFilter='all';if($('studentEditor').open)$('studentEditor').close();if($('checkoutEditor').open)$('checkoutEditor').close();if($('checkoutPreview').open)$('checkoutPreview').close();checkoutSearch='';}
 $('login').addEventListener('submit',async e=>{e.preventDefault();let f=new FormData(e.target),b=e.target.querySelector('button');b.disabled=true;$('loginMessage').textContent='';try{let s=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:f.get('email'),password:f.get('password')})});token=s.access_token;let role=await api('/rest/v1/admin_users?select=user_id&limit=1');if(!role.length)throw Error('Esta conta não possui permissão administrativa.');$('account').textContent=s.user.email;$('auth').hidden=true;$('shell').hidden=false;page='Dashboard';await refresh()}catch(err){logout();$('loginMessage').textContent=err.message}finally{b.disabled=false}});
 $('logout').onclick=async()=>{try{await fetch('/api/content/preview-clear',{method:'POST'})}catch{}try{await api('/auth/v1/logout',{method:'POST'})}catch{}logout()};function closeMenu(){$('sidebar').classList.remove('open');$('overlay').classList.remove('show');$('menu').setAttribute('aria-expanded','false');$('mobileMore')?.setAttribute('aria-expanded','false')}
 function toggleMenu(){let open=$('sidebar').classList.toggle('open');$('overlay').classList.toggle('show',open);$('menu').setAttribute('aria-expanded',String(open));$('mobileMore')?.setAttribute('aria-expanded',String(open))}
@@ -332,12 +347,12 @@ $('collapse').onclick=()=>{
  try{localStorage.setItem('victor.menuPinned',pinned?'1':'0')}catch{}
 };
 function notify(text,error=false){$('message').hidden=!text;$('message').className='status'+(error?' error':'');$('message').textContent=text}
-async function refresh(){checkoutServer=null;let g=++generation;renderNav();$('content').innerHTML='<div class="metrics" role="status" aria-label="Carregando informações">'+Array.from({length:4},()=>'<div class="skeleton"></div>').join('')+'</div>';notify('');try{let [products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts]=await Promise.all(['products','students','orders','expenses','product_offers','course_modules','course_lessons','lesson_materials','enrollments','checkouts'].map(read));if(g!==generation)return;data={products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts};render()}catch(e){if(g!==generation)return;notify(e.message,true);$('content').innerHTML='<div class="card empty">Dados indisponíveis. <button id="retry">Tentar novamente</button></div>';$('retry').onclick=refresh}}
+async function refresh(){stopDashboardFunnel();checkoutServer=null;let g=++generation;renderNav();$('content').innerHTML='<div class="metrics" role="status" aria-label="Carregando informações">'+Array.from({length:4},()=>'<div class="skeleton"></div>').join('')+'</div>';notify('');try{let [products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts]=await Promise.all(['products','students','orders','expenses','product_offers','course_modules','course_lessons','lesson_materials','enrollments','checkouts'].map(read));if(g!==generation)return;data={products,students,orders,expenses,offers,modules,lessons,materials,enrollments,checkouts};render()}catch(e){if(g!==generation)return;notify(e.message,true);$('content').innerHTML='<div class="card empty">Dados indisponíveis. <button id="retry">Tentar novamente</button></div>';$('retry').onclick=refresh}}
 const groups=[['Visão geral',[0,1,6]],['Operação',[2,3,4,5]],['Crescimento',[10,11,7,8]],['Sistema',[9]]];
 const subtitles=['Acompanhe os números e a evolução da sua operação.','Consulte pedidos e acompanhe seus status.','Gerencie seus cursos e produtos digitais.','Gerencie suas páginas de pagamento.','Organize os conteúdos dos seus cursos.','Acompanhe a base de alunos.','Controle receitas, taxas e despesas registradas.','Gerencie a comunicação com clientes e alunos.','','Gerencie as preferências da plataforma.'];
 pages.push('Meta Ads');subtitles.push('Acompanhe o investimento e o desempenho dos anúncios.');paths.push('M12 12C9 7 8 5 6 5C2 5 0 19 5 19C10 19 14 5 18 5C22 5 24 19 19 19C16 19 14 15 12 12Z');
 pages.push('Quizzes');subtitles.push('Crie, publique e acompanhe seus funis interativos.');paths.push('M12 7v4M5 16v-5h14v5M9 2h6v5H9zM2 16h6v6H2zM16 16h6v6h-6z');
-function go(p){if(p!==page||p==='Produtos')selectedProduct=null;if(p!==page||p==='Alunos')studentId=null;page=p;closeMenu();notify('');renderNav();render();if(matchMedia('(max-width:760px)').matches)window.scrollTo(0,0)}
+function go(p){if(p!=='Dashboard')stopDashboardFunnel();if(p!==page||p==='Produtos')selectedProduct=null;if(p!==page||p==='Alunos')studentId=null;page=p;closeMenu();notify('');renderNav();render();if(matchMedia('(max-width:760px)').matches)window.scrollTo(0,0)}
 function svgIcon(i){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[i]+'"/></svg>'}
 function renderNav(){$('heading').textContent=page;$('crumbPage').textContent=page;$('subtitle').textContent=subtitles[pages.indexOf(page)];$('nav').innerHTML=groups.map(([g,ids])=>'<div class="navgroup">'+g+'</div>'+ids.map(i=>'<button data-page="'+i+'" title="'+pages[i]+'" aria-label="'+pages[i]+'" '+(pages[i]===page?'aria-current="page"':'')+' class="'+(pages[i]===page?'active':'')+'">'+svgIcon(i)+'<span class="navlabel">'+pages[i]+'</span></button>').join('')).join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(pages[+b.dataset.page]));renderMobileNav()}
 function renderMobileNav(){const items=[[0,'Início'],[1,'Vendas'],[10,'Meta Ads'],[5,'Alunos']],active=items.some(([i])=>pages[i]===page);$('mobileNav').innerHTML=items.map(([i,label])=>'<button type="button" data-mobile-page="'+i+'" '+(pages[i]===page?'class="active" aria-current="page"':'')+' aria-label="'+pages[i]+'">'+svgIcon(i)+'<span>'+label+'</span></button>').join('')+'<button type="button" id="mobileMore" aria-controls="sidebar" aria-expanded="false" aria-label="Mais opções" '+(!active?'class="active"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Mais</span></button>';$('mobileNav').querySelectorAll('[data-mobile-page]').forEach(b=>b.onclick=()=>go(pages[+b.dataset.mobilePage]));$('mobileMore').onclick=toggleMenu}
@@ -352,6 +367,94 @@ function previousBounds(){let b=bounds();if(!b)return null;let n=Math.round((Dat
 function filterControl(){let el=$('headActions');el.innerHTML='<div class="filterwrap"><select id="period" aria-label="Período"><option value="today">Hoje</option><option value="7">Últimos 7 dias</option><option value="month">Este mês</option><option value="all">Todo o período</option><option value="custom">Personalizado</option></select>'+(period==='custom'?'<form id="range" class="rangebox"><input type="date" name="start" aria-label="Data inicial" required value="'+esc(customStart)+'"><input type="date" name="end" aria-label="Data final" required value="'+esc(customEnd)+'"><button type="submit">Aplicar</button></form>':'')+'</div><button id="refreshData" title="Atualizar dados" aria-label="Atualizar dados">↻</button>';$('period').value=period;$('period').onchange=e=>{period=e.target.value;if(period==='custom'&&!customStart){customStart=today().slice(0,7)+'-01';customEnd=today()}render()};$('refreshData').onclick=refresh;if($('range'))$('range').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(f.get('start')>f.get('end')){notify('A data inicial deve ser anterior ou igual à final.',true);return}customStart=f.get('start');customEnd=f.get('end');notify('');render()}}
 const sum=(a,k)=>a.reduce((s,r)=>s+(Number(r[k])||0),0);
 function table(headers,rows,empty,mobileRecords=false){return '<div class="card tablewrap'+(mobileRecords&&rows.length?' mobile-records':'')+'">'+(rows.length?'<table><thead><tr>'+headers.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>'<td'+(mobileRecords?' data-label="'+esc(headers[i])+'"':'')+'>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">'+empty+'</div>')+'</div>'}
+const metaDecimal=(v,n=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:n});
+function metaMetrics(r={}){
+ const action=(key,field='actions')=>Number(r[field]?.find(a=>a.action_type===key)?.value||0);
+ const spend=+r.spend||0,imp=+r.impressions||0,link=+r.inline_link_clicks||0,reach=+r.reach||0,sales=action('purchase'),value=action('purchase','action_values');
+ return {spend,imp,link,reach,sales,value,clicks:+r.clicks||0,ctr:imp?link*100/imp:null,cpc:link?spend/link:null,cpm:imp?spend*1000/imp:null,freq:reach?imp/reach:null,cpa:sales?spend/sales:null,roas:spend?value/spend:null,result:value-spend,views:action('landing_page_view'),starts:action('initiate_checkout')}
+ }
+
+function renderConversionFunnel(now,before,{from,to,paidOrders=null,timezone="",dashboard=false,rangeNote=""},decimal=metaDecimal){
+ const keys=['imp','link','views','starts','sales'];
+ const names=['Impressões','Cliques no link','Visitas à página','Inícios de checkout','Compras Meta'];
+ const short=['Impr.','Cliques','Visitas','Checkout','Compras'];
+ const values=keys.map(k=>Math.max(0,Number(now[k])||0));
+ const scale=Math.log1p(Math.max(1,...values));
+ const h=values.map(n=>n?10+87*Math.log1p(n)/scale:2);
+ const colors=['#185aff','#0a84fc','#119ffe','#22bbf8','#13e2e9','#13e2e9'];
+ const pct=i=>values[i-1]?decimal(100*values[i]/values[i-1])+'%':'—';
+ const paths=h.map((a,i)=>{
+ const b=h[i+1]??Math.max(2,a*.66),x=i*200;
+ return `<linearGradient id="${dashboard?"dashFlow":"flow"}${i}"><stop stop-color="${colors[i]}"/><stop offset="1" stop-color="${colors[i+1]}"/></linearGradient>
+ <path fill="url(#${dashboard?"dashFlow":"flow"}${i})" d="M${x} ${100-a} c105 0 95 ${a-b} 200 ${a-b} v${2*b} c-105 0 -95 ${a-b} -200 ${a-b}Z"/>`
+ }).join('');
+ const steps=keys.map((k,i)=>{
+ const detail=names[i]+' · '+decimal(values[i])+(i&&values[i-1]?' · '+pct(i)+' da etapa anterior':'')+' · Período anterior '+decimal(Math.max(0,Number(before[k])||0));
+ return `<button type="button" style="--start:${20*i}%" data-step="${i}" data-short="${short[i]}" aria-label="${esc(detail)}"><span>${names[i]}</span><strong>${decimal(values[i])}</strong></button>`
+ }).join('');
+ const dates=[from,to].map(d=>d.split('-').reverse().join('/'));
+ return `<section class="card maFunnel" aria-label="Funil de conversão">
+ <header><h2>Funil de conversão</h2><span>${dates[0]===dates[1]?dates[0]:dates.join(' – ')}</span></header>
+ ${dashboard?'<small class="dash-funnel-source">Meta Ads'+(rangeNote?' · '+esc(rangeNote):'')+(timezone?' · Fuso da conta: '+esc(timezone):'')+'</small>':''}
+ <div class="maFlow"><div class="maSteps">${steps}</div>
+ <div class="maCurve" aria-hidden="true"><svg viewBox="0 0 1000 200" preserveAspectRatio="none">${paths}<g stroke="#07152a" stroke-width="2">${[200,400,600,800].map((x,i)=>'<line x1="'+x+'" x2="'+x+'" y1="'+(100-h[i+1])+'" y2="'+(100+h[i+1])+'"/>').join('')}</g></svg>
+ ${[1,2,3,4].map(i=>'<b style="left:'+20*i+'%">'+pct(i)+'</b>').join('')}</div></div>
+ <output>Selecione uma etapa para comparar com o período anterior.</output>
+ <footer><span>Eventos da Meta · Taxas entre etapas · Altura em escala logarítmica</span>
+ <span>Pagamentos identificados no checkout · <strong>${paidOrders==null?'Indisponível':decimal(paidOrders)}</strong></span>${dashboard?'<button type="button" class="linkbutton" data-open-meta>Ver Meta Ads ›</button>':''}</footer></section>`
+ }
+
+function highlightConversionStep(host,el){
+ const flow=host.querySelector('.maFunnel');if(!flow)return;
+ flow.querySelectorAll('path').forEach((p,i)=>p.classList.toggle('hot',!!el&&i===+el.dataset.step));
+ flow.querySelector('output').textContent=el?.getAttribute('aria-label')||'Selecione uma etapa para comparar com o período anterior.'
+ }
+
+
+function dashboardFunnelRange(selected,now){
+ if(!selected)return {from:shift(now,-89),to:now,rangeNote:'Últimos 90 dias (limite da Meta)'};
+ const [from,to]=selected,days=(Date.parse(to)-Date.parse(from))/86400000+1;
+ return days>=1&&days<=90?{from,to,rangeNote:''}:null;
+}
+let dashboardFunnelRun=null;
+function stopDashboardFunnel(){dashboardFunnelRun?.abort();dashboardFunnelRun=null}
+async function loadDashboardFunnel(host){
+ stopDashboardFunnel();
+ const currentToken=token;
+ const selected=dashboardFunnelRange(bounds(),today());
+ const alive=()=>host.isConnected&&page==='Dashboard'&&token===currentToken;
+ const showMessage=(message,action)=>{
+  host.innerHTML='<section class="card maFunnel dash-funnel-status" aria-label="Funil de conversão"><header><h2>Funil de conversão</h2></header><p role="status">'+esc(message)+'</p>'+(action?'<button type="button" class="linkbutton" data-funnel-retry>'+action+'</button>':'')+'</section>';
+  const retry=host.querySelector('[data-funnel-retry]');if(retry)retry.onclick=()=>loadDashboardFunnel(host);
+ };
+ if(!selected){showMessage('A Meta permite consultas de até 90 dias. Selecione um período menor para visualizar o funil.');return}
+ if(sessionStorage.getItem('metaPaused')==='1'){
+  showMessage('Consulta à Meta pausada nesta sessão.','Abrir Meta Ads');
+  host.querySelector('[data-funnel-retry]').onclick=()=>go('Meta Ads');
+  return
+ }
+ const controller=new AbortController();dashboardFunnelRun=controller;
+ showMessage('Consultando os indicadores da Meta…');
+ const timeout=setTimeout(()=>controller.abort(),40000);
+ try{
+  const params=new URLSearchParams({from:selected.from,to:selected.to,view:'funnel'});
+  const res=await fetch('/api/meta-ads?'+params,{headers:{Authorization:'Bearer '+currentToken},cache:'no-store',signal:controller.signal});
+  const d=await res.json();
+  if(!alive()||dashboardFunnelRun!==controller)return;
+  if(!res.ok)throw Error(d.error||'Não foi possível consultar a Meta.');
+  if(!d.account||!d.total||!d.prev)throw Error('A Meta retornou dados incompletos.');
+  host.innerHTML=renderConversionFunnel(metaMetrics(d.total),metaMetrics(d.prev),{...selected,paidOrders:d.paidOrders??null,timezone:d.account.timezone_name,dashboard:true});
+  const flow=host.querySelector('.maFunnel');
+  flow.onpointerover=flow.onfocusin=e=>{const el=e.target.closest('[data-step]');if(el)highlightConversionStep(host,el)};
+  flow.onpointerout=flow.onfocusout=e=>{if(e.target.closest('[data-step]')&&!e.relatedTarget?.closest?.('[data-step]'))highlightConversionStep(host,null)};
+  flow.onclick=e=>{const el=e.target.closest('[data-step]');if(el)highlightConversionStep(host,el);if(e.target.closest('[data-open-meta]'))go('Meta Ads')};
+ }catch(e){
+  if(alive()&&dashboardFunnelRun===controller)showMessage(controller.signal.aborted?'A consulta à Meta demorou demais. Tente novamente.':(e.message||'Não foi possível consultar a Meta.'),'Tentar novamente');
+ }finally{
+  clearTimeout(timeout);if(dashboardFunnelRun===controller)dashboardFunnelRun=null
+ }
+}
+
 function renderMetaAds(c){
  const tabs=['Visão geral','Campanhas','Criativos','Insights','Configurações','Funil por anúncio'],levels=['campaign','adset','ad'];
  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),back=n=>new Date(Date.parse(day)-86400000*n).toISOString().slice(0,10);
@@ -359,11 +462,7 @@ function renderMetaAds(c){
  const host=document.createElement('div');host.className='metaAds';c.replaceChildren(host);
  const button=(s,k,i,on)=>'<button data-'+k+'="'+i+'" aria-pressed="'+on+'">'+s+'</button>';
  const decimal=(v,n=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:n}),cash=v=>Number.isFinite(v)?(brl&&fx&&report?.account.currency==='USD'?moneyBR(v*fx):v.toLocaleString('pt-BR',{style:'currency',currency:report?.account.currency||'BRL'})):'—';
- function metrics(r){
- const action=(key,field='actions')=>Number(r[field]?.find(a=>a.action_type===key)?.value||0);
- const spend=+r.spend||0,imp=+r.impressions||0,link=+r.inline_link_clicks||0,reach=+r.reach||0,sales=action('purchase'),value=action('purchase','action_values');
- return {spend,imp,link,reach,sales,value,clicks:+r.clicks||0,ctr:imp?link*100/imp:null,cpc:link?spend/link:null,cpm:imp?spend*1000/imp:null,freq:reach?imp/reach:null,cpa:sales?spend/sales:null,roas:spend?value/spend:null,result:value-spend,views:action('landing_page_view'),starts:action('initiate_checkout')}
- }
+ const metrics=metaMetrics;
  const labels={spend:'Investimento',imp:'Impressões',reach:'Alcance',link:'Cliques no link',ctr:'CTR do link',cpc:'CPC do link',clicks:'Cliques totais',freq:'Frequência',cpm:'CPM',sales:'Compras Meta',value:'Valor atribuído',cpa:'CPA',roas:'ROAS',result:'Valor menos mídia',views:'Visitas à página',starts:'Inícios de checkout'};
  const fmt=(k,v)=>v==null?'—':['spend','cpa','cpm','cpc','value','result'].includes(k)?cash(v):decimal(v)+(k==='ctr'?'%':k==='roas'?'x':'');
  let columns=['spend','reach','link','ctr','cpc','sales','cpa','roas'];
@@ -372,39 +471,8 @@ function renderMetaAds(c){
  const m=financial(metrics(report.total),report.paid);
  return '<div class="card"><h3>Checkout · pagamentos identificados</h3><div class="maGrid">'+Object.keys(finance).map(k=>'<div><small>'+finance[k]+'</small><h2>'+cell(k,m[k])+'</h2></div>').join('')+'</div></div>'
  }
- function funnel(now,before){
- const keys=['imp','link','views','starts','sales'];
- const names=['Impressões','Cliques no link','Visitas à página','Inícios de checkout','Compras Meta'];
- const short=['Impr.','Cliques','Visitas','Checkout','Compras'];
- const values=keys.map(k=>now[k]);
- const scale=Math.log1p(Math.max(1,...values));
- const h=values.map(n=>n?10+87*Math.log1p(n)/scale:2);
- const colors=['#185aff','#0a84fc','#119ffe','#22bbf8','#13e2e9','#13e2e9'];
- const pct=i=>values[i-1]?decimal(100*values[i]/values[i-1])+'%':'—';
- const paths=h.map((a,i)=>{
- const b=h[i+1]??Math.max(2,a*.66),x=i*200;
- return `<linearGradient id="flow${i}"><stop stop-color="${colors[i]}"/><stop offset="1" stop-color="${colors[i+1]}"/></linearGradient>
- <path fill="url(#flow${i})" d="M${x} ${100-a} c105 0 95 ${a-b} 200 ${a-b} v${2*b} c-105 0 -95 ${a-b} -200 ${a-b}Z"/>`
- }).join('');
- const steps=keys.map((k,i)=>{
- const detail=names[i]+' · '+decimal(now[k])+(i&&values[i-1]?' · '+pct(i)+' da etapa anterior':'')+' · Período anterior '+decimal(before[k]);
- return `<button type="button" style="--start:${20*i}%" data-step="${i}" data-short="${short[i]}" aria-label="${esc(detail)}"><span>${names[i]}</span><strong>${decimal(now[k])}</strong></button>`
- }).join('');
- const dates=[from,to].map(d=>d.split('-').reverse().join('/'));
- return `<section class="card maFunnel" aria-label="Funil de conversão">
- <header><h2>Funil de conversão</h2><span>${dates[0]===dates[1]?dates[0]:dates.join(' – ')}</span></header>
- <div class="maFlow"><div class="maSteps">${steps}</div>
- <div class="maCurve" aria-hidden="true"><svg viewBox="0 0 1000 200" preserveAspectRatio="none">${paths}<g stroke="#07152a" stroke-width="2">${[200,400,600,800].map((x,i)=>'<line x1="'+x+'" x2="'+x+'" y1="'+(100-h[i+1])+'" y2="'+(100+h[i+1])+'"/>').join('')}</g></svg>
- ${[1,2,3,4].map(i=>'<b style="left:'+20*i+'%">'+pct(i)+'</b>').join('')}</div></div>
- <output>Selecione uma etapa para comparar com o período anterior.</output>
- <footer><span>Eventos da Meta · Taxas entre etapas · Altura em escala logarítmica</span>
- <span>Pagamentos identificados no checkout · <strong>${report.paid?decimal(sum(report.paid,'orders')):'Indisponível'}</strong></span></footer></section>`
- }
- function highlightStep(el){
- const flow=host.querySelector('.maFunnel');if(!flow)return;
- flow.querySelectorAll('path').forEach((p,i)=>p.classList.toggle('hot',!!el&&i===+el.dataset.step));
- flow.querySelector('output').textContent=el?.getAttribute('aria-label')||'Selecione uma etapa para comparar com o período anterior.'
- }
+ function funnel(now,before){return renderConversionFunnel(now,before,{from,to,paidOrders:report.paid?sum(report.paid,'orders'):null},decimal)}
+ function highlightStep(el){highlightConversionStep(host,el)}
  host.onpointerover=host.onfocusin=e=>{const el=e.target.closest('[data-step]');if(el)highlightStep(el)};
  host.onpointerout=host.onfocusout=e=>{if(e.target.closest('[data-step]')&&!e.relatedTarget?.closest?.('[data-step]'))highlightStep(null)};
  function overview(){
@@ -672,7 +740,8 @@ let ring=paid.length?'conic-gradient(#5997ff 0 '+pix/paid.length*100+'%,#9cb8e7 
 let names={pending:'Pendente',paid:'Aprovada',failed:'Recusada',refunded:'Reembolsada',chargeback:'Contestada'},recent=[...data.orders].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,5),rank={};paid.forEach(o=>{if(o.product_id)rank[o.product_id]=(rank[o.product_id]||0)+1});let top=Object.entries(rank).sort((a,b)=>b[1]-a[1]).slice(0,5);
 let quick=(id,label,icon)=>'<button class="quick" id="'+id+'">'+svgIcon(icon)+'<span>'+label+'</span></button>';
 let setup=!data.products.length||!data.orders.length?'<div class="card"><div class="sectionhead"><h2>Primeiros passos</h2><small>Configuração da operação</small></div><div class="setup"><div class="steprow '+(data.products.length?'done':'')+'"><span class="stepnum">'+(data.products.length?'✓':'1')+'</span><span>Cadastrar o primeiro produto</span><button id="setupProduct">'+(data.products.length?'Ver':'Cadastrar')+'</button></div><div class="steprow"><span class="stepnum">2</span><span>Preparar conteúdos e checkout</span><button id="setupCourse">Ver etapas</button></div><div class="steprow"><span class="stepnum">3</span><span>Integrar meios de pagamento</span><button id="setupIntegration">Ver</button></div></div></div>':'';
-c.innerHTML='<div class="metrics">'+cards.map(([l,v,i,raw,pr],j)=>'<div class="card metric"><div class="metrichead"><small>'+l+'</small><span class="metricicon">'+svgIcon(i)+'</span></div><strong class="'+(j===1?'accent':'')+'">'+esc(v)+'</strong><div class="metricfoot">'+(raw===null?(j===7?'Base total de alunos':'Sobre receita aprovada'):trend(raw,prev?pr:null))+'</div></div>').join('')+'</div><div class="two"><div class="card"><div class="sectionhead"><div><h2>Faturamento</h2><small>Receita aprovada no período</small></div><span class="chartlegend"><span><i class="dot"></i>Receita</span></span></div>'+chart(paid)+(!paid.length?'<small>Nenhuma venda aprovada no período selecionado.</small>':'')+'</div><div class="card"><div class="sectionhead"><h2>Formas de pagamento</h2><small>Vendas aprovadas</small></div><div class="paymentflex"><div class="donut" style="--ring:'+ring+'"><div class="donutinner"><strong>'+paid.length+'</strong><small>Vendas</small></div></div><div class="paylegend"><div class="payrow"><span><i class="dot"></i>PIX</span><strong>'+pct(pix)+'%</strong></div><div class="payrow"><span><i class="dot soft"></i>Cartão</span><strong>'+pct(card)+'%</strong></div>'+(other?'<div class="payrow"><span>Outros</span><strong>'+pct(other)+'%</strong></div>':'')+'</div></div><small>Saldo Asaas: integração pendente.</small></div></div><div class="card"><div class="sectionhead"><h2>Ações rápidas</h2></div><div class="quickgrid">'+quick('qProduct','Cadastrar produto',2)+quick('qExpense','Registrar despesa',6)+quick('qSales','Ver vendas',1)+'</div></div><div class="two"><div class="card"><div class="sectionhead"><h2>Últimos pedidos</h2><button class="linkbutton" id="allSales">Ver todos ›</button></div>'+(recent.length?'<div class="activity">'+recent.map(o=>'<div class="activityrow"><div><strong>'+esc(data.products.find(p=>p.id===o.product_id)?.name||'Produto')+'</strong><small>'+date(o.created_at)+' · '+esc(names[o.status])+'</small></div><span>'+money(o.amount_cents)+'</span></div>').join('')+'</div>':'<div class="empty"><div class="emptyicon">↗</div><strong>Suas primeiras vendas aparecem aqui</strong><small>Cadastre um produto para começar.</small><button id="emptyProduct">Cadastrar produto</button></div>')+'</div><div class="card"><div class="sectionhead"><h2>Produtos mais vendidos</h2><small>No período</small></div>'+(top.length?'<div class="activity">'+top.map(([id,n])=>'<div class="activityrow"><strong>'+esc(data.products.find(p=>p.id===id)?.name||'Produto')+'</strong><span>'+n+' vendas</span></div>').join('')+'</div>':'<div class="empty"><div class="emptyicon">◇</div><strong>Sem vendas por produto</strong><small>O ranking é atualizado com as vendas aprovadas.</small></div>')+'</div></div>'+setup+'<small class="note">Resultado registrado considera vendas atualmente aprovadas, taxas e despesas cadastradas. Não representa saldo bancário nem lucro contábil. Comparações usam o intervalo imediatamente anterior de igual duração.</small>';
+c.innerHTML='<div id="dashboardFunnel"></div><div class="metrics">'+cards.map(([l,v,i,raw,pr],j)=>'<div class="card metric"><div class="metrichead"><small>'+l+'</small><span class="metricicon">'+svgIcon(i)+'</span></div><strong class="'+(j===1?'accent':'')+'">'+esc(v)+'</strong><div class="metricfoot">'+(raw===null?(j===7?'Base total de alunos':'Sobre receita aprovada'):trend(raw,prev?pr:null))+'</div></div>').join('')+'</div><div class="two"><div class="card"><div class="sectionhead"><div><h2>Faturamento</h2><small>Receita aprovada no período</small></div><span class="chartlegend"><span><i class="dot"></i>Receita</span></span></div>'+chart(paid)+(!paid.length?'<small>Nenhuma venda aprovada no período selecionado.</small>':'')+'</div><div class="card"><div class="sectionhead"><h2>Formas de pagamento</h2><small>Vendas aprovadas</small></div><div class="paymentflex"><div class="donut" style="--ring:'+ring+'"><div class="donutinner"><strong>'+paid.length+'</strong><small>Vendas</small></div></div><div class="paylegend"><div class="payrow"><span><i class="dot"></i>PIX</span><strong>'+pct(pix)+'%</strong></div><div class="payrow"><span><i class="dot soft"></i>Cartão</span><strong>'+pct(card)+'%</strong></div>'+(other?'<div class="payrow"><span>Outros</span><strong>'+pct(other)+'%</strong></div>':'')+'</div></div><small>Saldo Asaas: integração pendente.</small></div></div><div class="card"><div class="sectionhead"><h2>Ações rápidas</h2></div><div class="quickgrid">'+quick('qProduct','Cadastrar produto',2)+quick('qExpense','Registrar despesa',6)+quick('qSales','Ver vendas',1)+'</div></div><div class="two"><div class="card"><div class="sectionhead"><h2>Últimos pedidos</h2><button class="linkbutton" id="allSales">Ver todos ›</button></div>'+(recent.length?'<div class="activity">'+recent.map(o=>'<div class="activityrow"><div><strong>'+esc(data.products.find(p=>p.id===o.product_id)?.name||'Produto')+'</strong><small>'+date(o.created_at)+' · '+esc(names[o.status])+'</small></div><span>'+money(o.amount_cents)+'</span></div>').join('')+'</div>':'<div class="empty"><div class="emptyicon">↗</div><strong>Suas primeiras vendas aparecem aqui</strong><small>Cadastre um produto para começar.</small><button id="emptyProduct">Cadastrar produto</button></div>')+'</div><div class="card"><div class="sectionhead"><h2>Produtos mais vendidos</h2><small>No período</small></div>'+(top.length?'<div class="activity">'+top.map(([id,n])=>'<div class="activityrow"><strong>'+esc(data.products.find(p=>p.id===id)?.name||'Produto')+'</strong><span>'+n+' vendas</span></div>').join('')+'</div>':'<div class="empty"><div class="emptyicon">◇</div><strong>Sem vendas por produto</strong><small>O ranking é atualizado com as vendas aprovadas.</small></div>')+'</div></div>'+setup+'<small class="note">Resultado registrado considera vendas atualmente aprovadas, taxas e despesas cadastradas. Não representa saldo bancário nem lucro contábil. Comparações usam o intervalo imediatamente anterior de igual duração.</small>';
+loadDashboardFunnel($('dashboardFunnel'));
 let action=(id,fn)=>{if($(id))$(id).onclick=fn};action('qProduct',()=>openEditor('products'));action('qExpense',()=>openEditor('expenses'));action('qSales',()=>go('Vendas'));action('allSales',()=>go('Vendas'));action('emptyProduct',()=>openEditor('products'));action('setupProduct',()=>data.products.length?go('Produtos'):openEditor('products'));action('setupCourse',()=>go('Área de membros'));action('setupIntegration',()=>go('Integrações'))}
 
 

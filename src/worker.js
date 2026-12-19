@@ -978,6 +978,16 @@ async function metaAds(req,env,url){
  try{
  const account=await graph('',{fields:'name,currency,timezone_name'});
  if(url.searchParams.has('test'))return json({account});
+ // Dashboard: consulta somente os totais necessários ao funil.
+ if(url.searchParams.get('view')==='funnel'){
+  const [total,prev,paidOrders]=await Promise.all([
+   report('account'),
+   report('account','',{time_range:JSON.stringify({since:shift(-days),until:shift(-1)})}),
+   serverDb(env,'rpc/meta_paid_summary',{method:'POST',body:JSON.stringify({start_day:from,end_day:to,zone_name:account.timezone_name})})
+    .then(rows=>Array.isArray(rows)?rows.reduce((n,r)=>n+(Number(r.orders)||0),0):null).catch(()=>null)
+  ]);
+  return json({account,total:total[0]||{},prev:prev[0]||{},paidOrders,updated:Date.now()});
+ }
  const [total,prev,trend,campaign,adset,ad]=await Promise.all([
  report('account'),report('account','',{time_range:JSON.stringify({since:shift(-days),until:shift(-1)})}),
  report('account','',days===1?{breakdowns:'hourly_stats_aggregated_by_advertiser_time_zone',fields:'spend,impressions,inline_link_clicks,actions,action_values'}:{time_increment:'1'}),
