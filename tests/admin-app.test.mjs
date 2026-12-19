@@ -49,7 +49,8 @@ test('iPhone oferece instalação manual e modo standalone não repete convite',
  assert.equal(btn.hidden,true);
 });
 test('Navegação mobile e registros não alteram a estrutura de dados do desktop',()=>{
- const html=read('public/index.html'), css=read('public/admin-mobile.css');
+ const html=read('public/index.html'), css=html.match(/<style id="adminMobileStyles">([\s\S]*?)<\/style>/)?.[1];
+ assert.ok(css);
  assert.match(html,/viewport-fit=cover/);
  assert.match(html,/id="mobileNav"/);
  assert.match(html,/function renderMobileNav/);

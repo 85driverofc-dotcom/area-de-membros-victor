@@ -162,7 +162,103 @@
 .metaAds h2{margin:9px 0;font-size:23px}.metaAds summary{cursor:pointer;margin-bottom:9px}
 .metaAds .tablewrap{overflow:auto}.metaAds td{min-width:105px}.metaAds td:first-child{min-width:185px}
 @media(max-width:570px){.maGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metaAds .card{padding:12px}.metaAds h2{font-size:17px}.metaAds>.maTabs:first-child button{font-size:13px;padding:8px}}
-</style><link rel="stylesheet" href="/admin-mobile.css?v=2"></head><body>
+</style><style id="adminMobileStyles">
+/* Mobile admin: keep the existing desktop workspace intact. */
+.mobile-brand,.mobile-nav,.mobile-connection,.drawer-close{display:none}
+.install-guide{max-width:420px;width:calc(100% - 32px);padding:22px;max-height:calc(100dvh - 32px);overflow:auto}
+.install-guide h2{font-size:20px;margin-bottom:10px}
+.install-guide ol{padding-left:22px;display:grid;gap:12px;margin:16px 0}
+.install-guide button{width:100%;min-height:44px}
+@media(max-width:760px){
+ html{scroll-padding-bottom:calc(82px + env(safe-area-inset-bottom,0px))}
+ body{min-width:0;-webkit-text-size-adjust:100%}
+ main{padding:calc(12px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) calc(82px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));width:100%}
+ .auth{padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(20px + env(safe-area-inset-bottom,0px))}
+ .login{padding:23px;gap:16px}
+ .login h1{font-size:23px}
+ .topbar{gap:8px;margin-bottom:18px;padding-bottom:12px}
+ .topbar #menu,.topbar .crumb{display:none}
+ .mobile-brand{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:750;letter-spacing:.35px;white-space:nowrap}
+ .mobile-brand .brandmark{width:32px;height:32px;border-radius:10px;font-size:19px}
+ .topbar .profile{gap:7px}
+ .profile .vaTheme button{min-width:36px;height:40px}
+ .profile .avatar{width:32px;height:32px}
+ #sidebar{width:min(86vw,324px);height:100dvh;padding:calc(18px + env(safe-area-inset-top,0px)) 14px calc(18px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain;z-index:22;visibility:hidden}
+ #sidebar.open{visibility:visible}
+ body:has(#sidebar.open){overflow:hidden}
+ .drawer-close{display:grid;place-items:center;margin-left:auto;min-width:44px;min-height:44px;font-size:25px;line-height:1;background:transparent;color:var(--muted)}
+ #sidebar .nav button,#sidebar .navfoot button{min-height:46px}
+ #overlay.show{z-index:21}
+ .mobile-nav{position:fixed;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;align-items:stretch;bottom:0;left:0;right:0;z-index:20;background:var(--panel);border-top:1px solid var(--border);padding:6px max(6px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-left,0px));box-shadow:0 -8px 26px #0002}
+ .mobile-nav button{min-width:0;min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px 1px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:10px;font-weight:600;line-height:1.2;white-space:nowrap}
+ .mobile-nav button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+ .mobile-nav button.active,.mobile-nav button[aria-expanded=true]{background:var(--bg);color:var(--blue)}
+ .mobile-connection:not([hidden]){display:block;margin-bottom:12px;color:var(--text);font-size:12px;padding:10px 12px;border:1px solid var(--border);background:var(--panel);border-radius:10px}
+ .head{gap:12px;margin-bottom:16px}
+ h1{font-size:27px;line-height:1.15}
+ .subtitle{line-height:1.45;font-size:12px}
+ .headcontrols:not(.topbar .headcontrols){width:100%;gap:8px}
+ #headActions .filterwrap{flex:1;min-width:0}
+ #headActions .filterwrap select{width:100%;min-height:44px}
+ #headActions>#refreshData{min-width:44px;min-height:44px;font-size:18px}
+ #headActions .rangebox{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #headActions .rangebox input{width:100%;min-width:0}
+ #headActions .rangebox button{grid-column:1/-1}
+ .metrics{gap:9px}
+ .metric{padding:12px}
+ .metrichead{gap:4px;min-height:29px;align-items:flex-start}
+ .metric small{font-size:11px;line-height:1.3;overflow-wrap:anywhere}
+ .metricicon{width:24px;height:24px}
+ .metric strong{font-size:clamp(17px,5.3vw,23px);margin-top:7px;letter-spacing:-.6px;line-height:1.25}
+ .metricfoot{font-size:10px;line-height:1.35;min-height:0}
+ .metric:hover{transform:none}
+ .sectionhead{flex-wrap:wrap}
+ .two,.stack,.maGrid,.maCharts,.productgrid,.checkoutgrid,.coursegrid{min-width:0;gap:12px}
+ .stack>*{min-width:0;max-width:100%}
+ .card{padding:13px}
+ .productcard{padding:0;max-width:none}
+ .checkoutcard{max-width:none}
+ .chartscroll{max-width:100%;overscroll-behavior-x:contain}
+ .chartsvg{min-width:0}
+ .quickgrid{grid-template-columns:1fr}
+ .quick{min-height:44px;padding:10px 12px;font-size:13px}
+ .steprow button{min-height:37px}
+ .activityrow>div{min-width:0;overflow-wrap:anywhere}
+ :is(.head,.studentbar,.catalogbar,.actions,.checkoutcard,.navfoot,.maTabs,.quickgrid) button{min-height:44px}
+ :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){font-size:16px}
+ :is(.studentbar,.catalogbar) input{width:100%;max-width:none}
+ :is(.studentbar,.catalogbar) select{max-width:100%}
+ .maTabs input,.maTabs select{max-width:100%}
+ .metaAds>.maTabs:first-child{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ .metaAds>.maTabs:first-child button{flex:none;white-space:nowrap}
+ .maSheet,.tablewrap{max-width:100%;overscroll-behavior-x:contain}
+ .maGrid h2{overflow-wrap:anywhere}
+ .mobile-records{padding:0;background:transparent;border:none;box-shadow:none;overflow:visible}
+ .mobile-records table,.mobile-records tbody{display:block;width:100%;white-space:normal}
+ .mobile-records thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .mobile-records tr{display:grid;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:14px;margin-bottom:10px;padding:13px}
+ .mobile-records thead tr{padding:0;border:0;margin:0}
+ .mobile-records td{display:grid;grid-template-columns:minmax(80px,.85fr) minmax(0,1.15fr);align-items:center;gap:12px;padding:0;border:0;font-size:13px;text-align:right;overflow-wrap:anywhere}
+ .mobile-records td::before{content:attr(data-label);text-align:left;font-size:12px;color:var(--muted)}
+ .mobile-records td .studentname{text-align:left;min-width:0;gap:7px}
+ .mobile-records .studentname>div:last-child{min-width:0;overflow-wrap:anywhere}
+ .mobile-records td:has(.studentname){grid-template-columns:1fr;text-align:left}
+ .mobile-records td:has(.studentname)::before{display:none}
+ .mobile-records td button{min-height:44px}
+ .mobile-records td:last-child:not(:has(button)){font-weight:600}
+ dialog:not(#checkoutEditor){max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px);overflow:auto}
+ dialog:not(#checkoutEditor):not(.coursepreview):not(.checkoutpreview){padding:18px}
+ #checkoutEditor .stBar:first-child{padding-top:max(8px,env(safe-area-inset-top,0px))}
+ #checkoutEditor .stFoot{padding-bottom:max(10px,env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:360px){
+ .metrichead .metricicon{display:none}
+ .metric strong{font-size:18px}
+ .mobile-nav button{font-size:9px}
+ .mobile-records td{grid-template-columns:minmax(68px,.8fr) minmax(0,1.2fr);gap:8px}
+}
+@media(min-width:761px){.mobile-nav{display:none!important}}
+</style></head><body>
 <section id="auth" class="auth"><form id="login" class="login"><div class="brand">VICTOR<span>.</span> ADMIN</div><div><h1>Acesso administrativo</h1><p class="muted">Entre para gerenciar seu negócio digital.</p></div><label>E-mail<input type="email" name="email" autocomplete="username" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar</button><button type="button" hidden data-install>Instalar Victor Admin</button><p id="loginMessage" class="error" role="alert"></p></form></section>
 <div class="shell" id="shell" hidden><button class="overlay" id="overlay" aria-label="Fechar menu"></button><aside id="sidebar"><div class="brandline"><div class="brandmark">V</div><div class="brandname">VICTOR<small>ADMIN</small></div><button class="collapse" id="collapse" aria-label="Recolher menu" title="Recolher menu">‹</button><button class="drawer-close" id="drawerClose" aria-label="Fechar menu" type="button">×</button></div><nav class="nav" id="nav"></nav><div class="navfoot"><button type="button" hidden data-install title="Instalar Victor Admin" aria-label="Instalar Victor Admin">↓ <span class="logoutlabel">Instalar aplicativo</span></button><small id="account"></small><button id="logout" aria-label="Sair da conta" title="Sair da conta">↪ <span class="logoutlabel">Sair da conta</span></button></div></aside><main><div class="topbar"><div class="headcontrols" style="width:auto"><button class="mobile" id="menu" aria-label="Abrir menu" aria-expanded="false">☰</button><span class="mobile-brand"><span class="brandmark" aria-hidden="true">V</span>Victor Admin</span><span class="crumb">Painel administrativo <span style="margin:0 6px">/</span> <span id="crumbPage">Dashboard</span></span></div><div class="profile"><div class="avatar">V</div><div class="profiletext"><strong>Victor</strong><small>Administrador</small></div></div></div><div class="mobile-connection" id="mobileConnection" role="status" hidden>Sem conexão. Os dados podem estar desatualizados.</div><div class="head"><div><h1 id="heading">Dashboard</h1><p class="subtitle" id="subtitle"></p></div><div class="headcontrols" id="headActions"></div></div><p id="message" role="status" hidden></p><section id="content" class="stack"></section></main><nav class="mobile-nav" id="mobileNav" aria-label="Navegação principal"></nav></div>
 <dialog class="install-guide" id="installGuide" aria-labelledby="installTitle"><h2 id="installTitle">Instalar Victor Admin</h2><p id="installIntro" class="muted"></p><ol id="installSteps"></ol><button type="button" id="closeInstallGuide" class="primary">Entendi</button></dialog>
