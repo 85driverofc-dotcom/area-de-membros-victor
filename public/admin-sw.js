@@ -1,4 +1,6 @@
 // Nenhum dado do painel é armazenado pelo service worker.
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',event=>{
   const req=event.request;
   if(req.method!=='GET'||req.mode!=='navigate'||new URL(req.url).pathname!=='/')return;
@@ -7,3 +9,4 @@ self.addEventListener('fetch',event=>{
     {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}
   )));
 });
+

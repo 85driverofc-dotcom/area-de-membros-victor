@@ -1,22 +1,37 @@
 (()=>{
   if(location.origin!=='https://admin.victordotrafego.com.br')return;
   const buttons=document.querySelectorAll('[data-install]');
-  let promptEvent;
-  function update(event){
+  const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform||'')&&navigator.maxTouchPoints>1);
+  const android=/Android/.test(navigator.userAgent);
+  let promptEvent=null, installed=standalone;
+  function update(event=null){
     promptEvent=event;
-    buttons.forEach(button=>button.hidden=!event);
+    buttons.forEach(button=>button.hidden=installed||!(event||ios||android));
+  }
+  function showGuide(){
+    const dialog=document.getElementById('installGuide');
+    if(!dialog)return;
+    document.getElementById('installIntro').textContent=ios?'Abra o painel pelo Safari e siga estes passos:':'Abra o menu do navegador e siga estes passos:';
+    const steps=ios?['Toque no botão Compartilhar (quadrado com seta para cima).','Escolha Adicionar à Tela de Início.','Confirme em Adicionar e abra o ícone Victor Admin.']:['Toque no menu de três pontos do navegador.','Escolha Instalar aplicativo ou Adicionar à tela inicial.','Confirme e abra o ícone Victor Admin.'];
+    document.getElementById('installSteps').replaceChildren(...steps.map(text=>{const li=document.createElement('li');li.textContent=text;return li}));
+    document.getElementById('closeInstallGuide').onclick=()=>dialog.close();
+    if(!dialog.open)dialog.showModal();
   }
   window.addEventListener('beforeinstallprompt',event=>{
     event.preventDefault();
     update(event);
   });
-  window.addEventListener('appinstalled',()=>update(null));
+  window.addEventListener('appinstalled',()=>{installed=true;update()});
   buttons.forEach(button=>button.onclick=async()=>{
-    if(!promptEvent)return;
+    if(installed)return;
+    if(!promptEvent){showGuide();return}
     const event=promptEvent;
-    update(null);
-    try{await event.prompt()}catch{alert('Abra o menu do navegador para instalar o Victor Admin.')}
+    update();
+    try{await event.prompt();const choice=await event.userChoice;if(choice?.outcome==='accepted'){installed=true;update()}}
+    catch{showGuide()}
   });
+  update();
   const manifest=document.createElement('link');
   manifest.rel='manifest';
   manifest.href='/admin.webmanifest';
@@ -89,3 +104,4 @@
  apply(saved)
  window.addEventListener('storage',e=>{if(e.key===key)apply(e.newValue)})
 })()
+

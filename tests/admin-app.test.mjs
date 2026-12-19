@@ -22,7 +22,7 @@ test('Instalação disponível só no domínio do painel',async()=>{
  }
  const listeners={},btn={hidden:true},links=[];
  let prompts=0;
- const context={window:{addEventListener:(k,f)=>listeners[k]=f},document:{querySelectorAll:()=>[btn],createElement:()=>({}),head:{append:x=>links.push(x)}},navigator:{},location:{origin:'https://example.org'}};
+ const context={window:{matchMedia:()=>({matches:false}),addEventListener:(k,f)=>listeners[k]=f},document:{getElementById:()=>null,querySelectorAll:()=>[btn],createElement:()=>({}),head:{append:x=>links.push(x)}},navigator:{userAgent:'Desktop Chrome'},location:{origin:'https://example.org'}};
  const script=read('public/admin-install.js');
  vm.runInNewContext(script,context);
  assert.equal(links.length,0);
@@ -33,4 +33,39 @@ test('Instalação disponível só no domínio do painel',async()=>{
  assert.equal(btn.hidden,false);
  await btn.onclick();await btn.onclick();
  assert.equal(prompts,1);assert.equal(btn.hidden,true);
+});
+
+
+test('iPhone oferece instalação manual e modo standalone não repete convite',()=>{
+ const listeners={},links=[],btn={hidden:true},steps={replaceChildren(...els){this.items=els}},dialog={open:false,showModal(){this.open=true}},els={installGuide:dialog,installIntro:{},installSteps:steps,closeInstallGuide:{}};
+ const context={window:{matchMedia:()=>({matches:false}),addEventListener:(k,f)=>listeners[k]=f},document:{querySelectorAll:()=>[btn],querySelector:()=>null,createElement:()=>({}),getElementById:id=>els[id],head:{append:x=>links.push(x)}},navigator:{userAgent:'iPhone'},location:{origin}};
+ vm.runInNewContext(read('public/admin-install.js'),context);
+ assert.equal(btn.hidden,false);
+ btn.onclick();
+ assert.equal(dialog.open,true);
+ assert.match(steps.items.map(el=>el.textContent).join(' '),/Adicionar à Tela de Início/);
+ context.navigator.standalone=true;
+ vm.runInNewContext(read('public/admin-install.js'),context);
+ assert.equal(btn.hidden,true);
+});
+test('Navegação mobile e registros não alteram a estrutura de dados do desktop',()=>{
+ const html=read('public/index.html'), css=read('public/admin-mobile.css');
+ assert.match(html,/viewport-fit=cover/);
+ assert.match(html,/id="mobileNav"/);
+ assert.match(html,/function renderMobileNav/);
+ assert.match(html,/data-label=/);
+ assert.match(css,/safe-area-inset-bottom/);
+ assert.match(css,/\.mobile-records td::before/);
+ assert.match(css,/@media\(min-width:761px\)/);
+});
+test('Service worker não armazena ou intercepta chamadas de API',()=>{
+ const listeners={};
+ vm.runInNewContext(read('public/admin-sw.js'),{self:{addEventListener:(k,f)=>listeners[k]=f},URL,Response,fetch});
+ assert.ok(listeners.install&&listeners.activate);
+ let intercepted=false;
+ for(const url of [origin+'/api/meta-ads',origin+'/checkout/curso','https://example.org/rest/v1/orders']){
+  listeners.fetch({request:{url,method:'GET',mode:'cors'},respondWith(){intercepted=true}});
+ }
+ assert.equal(intercepted,false);
+ assert.doesNotMatch(read('public/admin-sw.js'),/caches\.open/);
 });
